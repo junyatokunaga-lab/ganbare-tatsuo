@@ -1,4 +1,4 @@
-const CACHE_NAME = "ganbare-tatsuo-v1";
+const CACHE_NAME = "ganbare-tatsuo-v2";
 const ASSETS = [
   "./",
   "./index.html",

@@ -608,7 +608,7 @@
     </div>
 
     <!-- Brief tap hint on first run -->
-    <div id="tap-hint">画面をタップしてジャンプ！</div>
+    <div id="tap-hint">タップでジャンプ ／ 長押しでストップ！</div>
 
     <!-- Title screen -->
     <section id="title-screen" class="screen-overlay visible" aria-label="タイトル画面">
@@ -756,6 +756,36 @@
         osc.stop(now + duration + 0.02);
       }
 
+      let noiseBuffer = null;
+      function getNoiseBuffer(ac) {
+        if (noiseBuffer) return noiseBuffer;
+        const len = Math.floor(ac.sampleRate * 0.25);
+        const buf = ac.createBuffer(1, len, ac.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+        noiseBuffer = buf;
+        return buf;
+      }
+
+      function playNoise(duration, volume = 0.08, highpass = 1200, delay = 0) {
+        const ac = ensureAudio();
+        if (!ac) return;
+        const now = ac.currentTime + delay;
+        const src = ac.createBufferSource();
+        src.buffer = getNoiseBuffer(ac);
+        const filter = ac.createBiquadFilter();
+        filter.type = "highpass";
+        filter.frequency.setValueAtTime(highpass, now);
+        const gain = ac.createGain();
+        gain.gain.setValueAtTime(volume, now);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(ac.destination);
+        src.start(now);
+        src.stop(now + duration + 0.02);
+      }
+
       const SFX = {
         click() {
           playTone(520, 680, 0.08, "triangle", 0.15);
@@ -777,6 +807,27 @@
           playTone(660, 660, 0.09, "sine", 0.13, 0);
           playTone(880, 960, 0.15, "sine", 0.15, 0.07);
         },
+        brake() {
+          playTone(720, 340, 0.13, "sawtooth", 0.08);
+          playNoise(0.11, 0.07, 1800);
+        },
+        forcedRun() {
+          playTone(280, 560, 0.14, "triangle", 0.15, 0);
+          playTone(420, 740, 0.14, "sine", 0.13, 0.08);
+        },
+        bird() {
+          playTone(1180, 820, 0.11, "sawtooth", 0.08, 0);
+          playTone(1240, 860, 0.13, "sawtooth", 0.08, 0.15);
+        },
+        poopDrop() {
+          playTone(680, 290, 0.15, "sine", 0.14);
+        },
+        poopHit() {
+          playNoise(0.18, 0.15, 420, 0);
+          playTone(240, 92, 0.22, "sawtooth", 0.14, 0);
+          playTone(310, 220, 0.22, "triangle", 0.14, 0.18);
+          playTone(260, 170, 0.30, "triangle", 0.13, 0.36);
+        },
         fall() {
           playTone(580, 125, 0.55, "sawtooth", 0.12, 0);
           playTone(130, 55, 0.22, "triangle", 0.22, 0.34);
@@ -792,6 +843,176 @@
           playTone(261.6, 210, 0.58, "sawtooth", 0.11, 0.80);
         }
       };
+
+      // ============================================================
+      // Comical Groovy BGM Engine (146 BPM Bouncy Countryside Groove)
+      // ============================================================
+      const BGM = (() => {
+        const STEP_SEC = 60 / 146 / 2; // bouncy 8th-note grid (~0.205s)
+        // MIDI note helper
+        const m2f = (n) => 440 * Math.pow(2, (n - 69) / 12);
+
+        // 64-step (8-bar) playful comical melody (0 = rest)
+        const MELODY = [
+          // Bar 1 (C) & Bar 2 (G7 -> C)
+          76, 79, 81, 79, 76, 72, 74, 76,
+          79, 0,  76, 74, 72, 0,  74, 76,
+          // Bar 3 (F) & Bar 4 (C -> G7)
+          77, 81, 84, 81, 79, 76, 72, 76,
+          74, 77, 79, 74, 79, 0,  76, 74,
+          // Bar 5 (C) & Bar 6 (Am -> Dm)
+          76, 79, 84, 81, 79, 76, 79, 81,
+          84, 0,  81, 79, 77, 76, 74, 77,
+          // Bar 7 (G7) & Bar 8 (C turnaround!)
+          79, 83, 86, 83, 81, 79, 76, 74,
+          72, 76, 79, 84, 84, 0,  79, 0
+        ];
+
+        // Bouncy oom-pah / funk-country bassline (64 steps)
+        const BASS = [
+          48, 0, 55, 0, 48, 0, 55, 52,
+          55, 0, 50, 0, 48, 0, 52, 55,
+          53, 0, 48, 0, 48, 0, 52, 0,
+          50, 0, 55, 0, 55, 53, 52, 50,
+          48, 0, 55, 0, 48, 0, 55, 52,
+          57, 0, 52, 0, 50, 0, 53, 0,
+          55, 0, 50, 0, 55, 0, 59, 0,
+          48, 0, 55, 0, 48, 52, 55, 0
+        ];
+
+        // Off-beat chord roots for upbeat banjo/ukulele chop on "&" beats
+        const CHORDS = [
+          [60, 64, 67], [62, 65, 67], [65, 69, 72], [62, 67, 71],
+          [60, 64, 67], [60, 64, 69], [62, 65, 67], [60, 64, 67]
+        ];
+
+        let timerId = null;
+        let stepIdx = 0;
+        let nextTime = 0;
+        let active = false;
+
+        function scheduleNote(ac, time, freq, dur, type, vol, slideTo = 0) {
+          const osc = ac.createOscillator();
+          const gain = ac.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, time);
+          if (slideTo > 0) {
+            osc.frequency.exponentialRampToValueAtTime(slideTo, time + dur);
+          }
+          gain.gain.setValueAtTime(0.0001, time);
+          gain.gain.linearRampToValueAtTime(vol, time + 0.01);
+          gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+          osc.connect(gain);
+          gain.connect(ac.destination);
+          osc.start(time);
+          osc.stop(time + dur + 0.02);
+        }
+
+        function scheduleKick(ac, time, vol) {
+          const osc = ac.createOscillator();
+          const gain = ac.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(145, time);
+          osc.frequency.exponentialRampToValueAtTime(42, time + 0.09);
+          gain.gain.setValueAtTime(vol, time);
+          gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.11);
+          osc.connect(gain);
+          gain.connect(ac.destination);
+          osc.start(time);
+          osc.stop(time + 0.12);
+        }
+
+        function scheduleHat(ac, time, vol, dur = 0.04) {
+          const src = ac.createBufferSource();
+          src.buffer = getNoiseBuffer(ac);
+          const filter = ac.createBiquadFilter();
+          filter.type = "highpass";
+          filter.frequency.setValueAtTime(5200, time);
+          const gain = ac.createGain();
+          gain.gain.setValueAtTime(vol, time);
+          gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+          src.connect(filter);
+          filter.connect(gain);
+          gain.connect(ac.destination);
+          src.start(time);
+          src.stop(time + dur + 0.01);
+        }
+
+        function tickScheduler() {
+          if (!active || !soundEnabled) return;
+          const ac = ensureAudio();
+          if (!ac) return;
+          if (nextTime < ac.currentTime - 0.15) {
+            nextTime = ac.currentTime + 0.03;
+          }
+          while (nextTime < ac.currentTime + 0.14) {
+            const s = stepIdx % 64;
+            const bar = Math.floor(s / 8);
+            const inBar = s % 8;
+            const t = nextTime;
+            const mutedByStop = typeof isStopped !== "undefined" && isStopped;
+
+            // 1. Lead comical marimba/square melody
+            const mNote = MELODY[s];
+            if (mNote > 0) {
+              const f = m2f(mNote);
+              const dur = mutedByStop ? STEP_SEC * 0.42 : STEP_SEC * 0.72;
+              scheduleNote(ac, t, f, dur, "square", mutedByStop ? 0.028 : 0.044);
+              scheduleNote(ac, t, f * 2, dur * 0.55, "triangle", mutedByStop ? 0.014 : 0.022);
+            }
+
+            // 2. Bouncy bassline
+            const bNote = BASS[s];
+            if (bNote > 0) {
+              scheduleNote(ac, t, m2f(bNote), STEP_SEC * 0.78, "triangle", mutedByStop ? 0.055 : 0.095);
+            }
+
+            // 3. Upbeat off-beat chord chops ("&" of each beat)
+            if (inBar % 2 === 1 && !mutedByStop) {
+              const chord = CHORDS[bar];
+              for (const cn of chord) {
+                scheduleNote(ac, t, m2f(cn), STEP_SEC * 0.36, "triangle", 0.022);
+              }
+            }
+
+            // 4. Groovy drums (kick on 0, 3, 4; crisp hat/snare on 2, 6 & light swing hats)
+            if (inBar === 0 || inBar === 4 || (inBar === 3 && !mutedByStop)) {
+              scheduleKick(ac, t, mutedByStop ? 0.06 : 0.12);
+            }
+            if (inBar === 2 || inBar === 6) {
+              scheduleHat(ac, t, mutedByStop ? 0.03 : 0.065, 0.075);
+            } else if (inBar % 2 === 1) {
+              scheduleHat(ac, t, 0.025, 0.03);
+            }
+
+            stepIdx = (stepIdx + 1) % 64;
+            nextTime += STEP_SEC;
+          }
+        }
+
+        return {
+          start() {
+            if (!soundEnabled) return;
+            const ac = ensureAudio();
+            if (!ac) return;
+            if (active) return;
+            active = true;
+            stepIdx = 0;
+            nextTime = ac.currentTime + 0.04;
+            timerId = window.setInterval(tickScheduler, 40);
+          },
+          stop() {
+            active = false;
+            if (timerId !== null) {
+              window.clearInterval(timerId);
+              timerId = null;
+            }
+          },
+          isRunning() {
+            return active;
+          }
+        };
+      })();
 
       // ============================================================
       // Persistent Best Score
@@ -876,8 +1097,13 @@
       const JUMP_VEL = 8.45;
       const BASE_SPEED = 4.55;
       const MAX_SPEED = 7.4;
+      const HOLD_THRESHOLD = 0.165; // seconds before long-press activates stop
+      const MAX_STOP_TIME = 3.0;    // max ~3 seconds before Tatsuo runs automatically
+      const STOP_COOLDOWN = 0.55;   // brief cooldown after auto-resume
+      const POOP_GRAVITY = 7.4;
 
       const CLEAR_CALLOUTS = ["ヒョイッ！", "ナイス！", "セーフ！", "お見事！", "軽やか！"];
+      const POOP_DODGE_CALLOUTS = ["セーフ！", "ギリギリ回避！", "あぶなっ！", "ナイス停止！"];
       const FALL_CALLOUTS = ["うわぁぁ！", "どぼーん！", "あちゃー！", "おっとっと！", "落とし穴〜！"];
       const RECOVER_CALLOUTS = ["まだまだー！", "気を取り直して！", "次こそは！", "よし、いくぞ！"];
       const GAMEOVER_QUOTES = [
@@ -886,7 +1112,7 @@
         "「おにぎり食べて またがんばるぞ〜…」"
       ];
 
-      let state = "TITLE"; // TITLE | COUNTDOWN | RUNNING | FALLING | RECOVERING | GAMEOVER | ENDED
+      let state = "TITLE"; // TITLE | COUNTDOWN | RUNNING | FALLING | RECOVERING | POOP_HIT | GAMEOVER | ENDED
       let yaruki = MAX_YARUKI;
       let distanceM = 0;
       let holesCleared = 0;
@@ -895,6 +1121,17 @@
       let runTime = 0;
       let stateTimer = 0;
       let hasJumpedOnce = false;
+      let hasSeenBird = false;
+
+      // Long-press stop state
+      let pointerActive = false;
+      let holdElapsed = 0;
+      let holdTriggeredStop = false;
+      let keyStopHeld = false;
+      let isStopped = false;
+      let stopTimer = 0;
+      let stopForcedRun = false;
+      let stopCooldown = 0;
 
       // Countdown state
       let countdownRemaining = 5;
@@ -914,7 +1151,8 @@
         hatFallX: 0,
         hatFallY: 0,
         fallHole: null,
-        expression: "happy", // happy | jump | shocked | tired | wave | sad
+        hasPoopOnHead: false,
+        expression: "happy", // happy | jump | shocked | tired | wave | sad | stopped | stinky
         speech: "",
         speechTimer: 0
       };
@@ -926,6 +1164,9 @@
       // Entities
       let holes = [];
       let nextHoleDist = 6.0;
+      let birdEvent = null; // active flying bird ahead of Tatsuo
+      let nextBirdTime = 6.5;
+      let poops = [];       // falling & splatted bird poops
       let particles = [];
       let floatTexts = [];
       let clouds = [];
@@ -1050,7 +1291,7 @@
         titleScreenEl.classList.toggle("visible", state === "TITLE");
         gameoverScreenEl.classList.toggle("visible", state === "GAMEOVER");
         exitScreenEl.classList.toggle("visible", state === "ENDED");
-        hudEl.classList.toggle("visible", state === "COUNTDOWN" || state === "RUNNING" || state === "FALLING" || state === "RECOVERING");
+        hudEl.classList.toggle("visible", state === "COUNTDOWN" || state === "RUNNING" || state === "FALLING" || state === "RECOVERING" || state === "POOP_HIT");
         countdownOverlayEl.classList.toggle("visible", state === "COUNTDOWN" || goBannerTimer > 0);
         tapHintEl.classList.toggle("visible", state === "RUNNING" && !hasJumpedOnce);
       }
@@ -1058,6 +1299,17 @@
       // ============================================================
       // Game Flow Transitions
       // ============================================================
+      function resetStopState() {
+        pointerActive = false;
+        holdElapsed = 0;
+        holdTriggeredStop = false;
+        keyStopHeld = false;
+        isStopped = false;
+        stopTimer = 0;
+        stopForcedRun = false;
+        stopCooldown = 0;
+      }
+
       function resetTatsuoPose() {
         tatsuo.y = 0;
         tatsuo.vy = 0;
@@ -1066,18 +1318,25 @@
         tatsuo.hatLift = 0;
         tatsuo.hatAngle = 0;
         tatsuo.fallHole = null;
+        tatsuo.hasPoopOnHead = false;
       }
 
       function startNewGame() {
         SFX.click();
+        BGM.stop();
         yaruki = MAX_YARUKI;
         distanceM = 0;
         holesCleared = 0;
         currentSpeed = BASE_SPEED;
         holes = [];
+        birdEvent = null;
+        poops = [];
+        nextBirdTime = 5.2;
         particles = [];
         floatTexts = [];
         hasJumpedOnce = false;
+        hasSeenBird = false;
+        resetStopState();
         resetTatsuoPose();
         renderYarukiHud();
         updateScoreHud();
@@ -1085,13 +1344,18 @@
       }
 
       function beginCountdown(isRetry) {
+        BGM.stop();
         state = "COUNTDOWN";
         countdownIsRetry = isRetry;
         countdownRemaining = 5.0;
         countdownLastShown = -1;
         goBannerTimer = 0;
         holes = [];
+        birdEvent = null;
+        poops = [];
         nextHoleDist = 4.6;
+        nextBirdTime = isRetry ? 5.5 + Math.random() * 3.0 : 5.2;
+        resetStopState();
         resetTatsuoPose();
         tatsuo.expression = yaruki <= 1 ? "tired" : "happy";
         countdownCaptionEl.textContent = isRetry
@@ -1102,8 +1366,12 @@
       }
 
       function triggerFall(hole) {
+        BGM.stop();
+        resetStopState();
         state = "FALLING";
         stateTimer = 0;
+        birdEvent = null;
+        poops = [];
         tatsuo.fallHole = hole;
         tatsuo.grounded = false;
         tatsuo.vy = -1.5;
@@ -1162,14 +1430,76 @@
         setOverlayState();
       }
 
-      function triggerGameOver() {
+      function triggerPoopHit() {
+        BGM.stop();
+        resetStopState();
+        state = "POOP_HIT";
+        stateTimer = 0;
+        tatsuo.y = 0;
+        tatsuo.vy = 0;
+        tatsuo.grounded = true;
+        tatsuo.hasPoopOnHead = true;
+        tatsuo.expression = "stinky";
+        tatsuo.speech = "臭い臭い！";
+        tatsuo.speechTimer = 1.6;
+
+        const prevYaruki = yaruki;
+        yaruki = Math.max(0, yaruki - 1);
+        renderYarukiHud(prevYaruki - 1);
+
+        yarukiBoxEl.classList.remove("shake");
+        void yarukiBoxEl.offsetWidth;
+        yarukiBoxEl.classList.add("shake");
+
+        shakeTimer = 0.35;
+        shakeIntensity = 7;
+        SFX.poopHit();
+
+        // Splat particles around Tatsuo's hat
+        for (let i = 0; i < 14; i++) {
+          const a = Math.random() * Math.PI * 2;
+          const spd = 1.0 + Math.random() * 2.1;
+          particles.push({
+            x: Math.cos(a) * 0.2,
+            y: 1.85,
+            z: 0,
+            vx: Math.cos(a) * spd,
+            vy: 1.5 + Math.random() * 2.2,
+            vz: (Math.random() - 0.5) * 0.8,
+            size: 4 + Math.random() * 5,
+            color: i % 2 === 0 ? "#f7f3e3" : "#7c6538",
+            life: 0.55 + Math.random() * 0.25,
+            maxLife: 0.8
+          });
+        }
+
+        floatTexts.push({
+          text: "やる気 -1 ...",
+          x: viewW * 0.5,
+          y: viewH * 0.44,
+          vy: -42,
+          color: "#ff3b30",
+          stroke: "#ffffff",
+          life: 1.25,
+          maxLife: 1.25,
+          size: 24
+        });
+
+        setOverlayState();
+      }
+
+      function triggerGameOver(reason = "hole") {
+        BGM.stop();
+        resetStopState();
         state = "GAMEOVER";
         tatsuo.expression = "sad";
         const distInt = Math.floor(distanceM);
         const isNew = saveBest(distInt);
         updateBestBadges();
 
-        gameoverQuoteEl.textContent = GAMEOVER_QUOTES[holesCleared % GAMEOVER_QUOTES.length];
+        gameoverQuoteEl.textContent = reason === "poop"
+          ? "「臭い臭い…やる気が ゼロに なっちゃったよ〜…」"
+          : GAMEOVER_QUOTES[holesCleared % GAMEOVER_QUOTES.length];
         finalDistanceEl.textContent = `${distInt} m`;
         finalJumpsEl.textContent = `${holesCleared} 回`;
         finalBestEl.innerHTML = `ベスト記録: ${bestDistance} m` + (isNew && distInt > 0 ? `<span class="new-record-badge">NEW!</span>` : "");
@@ -1180,9 +1510,13 @@
 
       function returnToTitle() {
         SFX.click();
+        BGM.stop();
+        resetStopState();
         state = "TITLE";
         goBannerTimer = 0;
         holes = [];
+        birdEvent = null;
+        poops = [];
         particles = [];
         floatTexts = [];
         resetTatsuoPose();
@@ -1194,9 +1528,13 @@
 
       function exitGame() {
         SFX.click();
+        BGM.stop();
+        resetStopState();
         state = "ENDED";
         goBannerTimer = 0;
         holes = [];
+        birdEvent = null;
+        poops = [];
         resetTatsuoPose();
         tatsuo.expression = "wave";
         setOverlayState();
@@ -1207,17 +1545,20 @@
       }
 
       // ============================================================
-      // Input Handling (Pure Tap Anywhere During Gameplay)
+      // Input Handling (Tap to Jump / Long-Press to Stop up to 3s)
       // ============================================================
       function requestJump() {
         if (state !== "RUNNING") return;
         hasJumpedOnce = true;
         tapHintEl.classList.remove("visible");
+        if (isStopped) {
+          isStopped = false;
+        }
         if (tatsuo.grounded) {
           executeJump();
         } else {
           // Generous jump buffer so rapid taps right before landing feel crisp
-          tatsuo.jumpBuffer = 0.14;
+          tatsuo.jumpBuffer = 0.16;
         }
       }
 
@@ -1247,21 +1588,105 @@
         }
       }
 
+      function enterStop() {
+        if (isStopped || !tatsuo.grounded || stopCooldown > 0 || stopForcedRun) return;
+        isStopped = true;
+        stopTimer = 0;
+        holdTriggeredStop = true;
+        hasJumpedOnce = true;
+        tapHintEl.classList.remove("visible");
+        tatsuo.expression = "stopped";
+        SFX.brake();
+
+        // Brake skid dust in front of sneakers
+        for (let i = 0; i < 7; i++) {
+          particles.push({
+            x: (Math.random() - 0.5) * 0.7,
+            y: 0.08,
+            z: 0.35,
+            vx: (Math.random() - 0.5) * 1.2,
+            vy: 0.8 + Math.random() * 0.8,
+            vz: 0.8 + Math.random() * 0.6,
+            size: 5 + Math.random() * 4,
+            color: "rgba(240, 224, 186, 0.88)",
+            life: 0.32,
+            maxLife: 0.32
+          });
+        }
+      }
+
+      function releaseStop() {
+        if (isStopped) {
+          isStopped = false;
+          if (tatsuo.grounded && state === "RUNNING") {
+            tatsuo.expression = yaruki <= 1 ? "tired" : "happy";
+          }
+        }
+      }
+
       canvas.addEventListener("pointerdown", (e) => {
         if (state === "RUNNING") {
           e.preventDefault();
           ensureAudio();
-          requestJump();
+          pointerActive = true;
+          holdElapsed = 0;
+          holdTriggeredStop = false;
         }
       });
 
+      function handlePointerRelease() {
+        if (!pointerActive) return;
+        const wasStop = holdTriggeredStop;
+        const wasForced = stopForcedRun;
+        pointerActive = false;
+        holdElapsed = 0;
+        holdTriggeredStop = false;
+        stopForcedRun = false;
+
+        if (state === "RUNNING") {
+          if (wasStop || isStopped || wasForced) {
+            releaseStop();
+          } else {
+            // Short tap -> immediate jump!
+            requestJump();
+          }
+        }
+      }
+
+      window.addEventListener("pointerup", handlePointerRelease);
+      window.addEventListener("pointercancel", handlePointerRelease);
+
       window.addEventListener("keydown", (e) => {
+        if (e.repeat) return;
         if (e.code === "Space" || e.code === "ArrowUp") {
           if (state === "RUNNING") {
             e.preventDefault();
             ensureAudio();
             requestJump();
           }
+        } else if (e.code === "ArrowDown" || e.code === "ShiftLeft" || e.code === "ShiftRight") {
+          if (state === "RUNNING") {
+            e.preventDefault();
+            ensureAudio();
+            keyStopHeld = true;
+            enterStop();
+          }
+        }
+      });
+
+      window.addEventListener("keyup", (e) => {
+        if (e.code === "ArrowDown" || e.code === "ShiftLeft" || e.code === "ShiftRight") {
+          keyStopHeld = false;
+          stopForcedRun = false;
+          releaseStop();
+        }
+      });
+
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) {
+          BGM.stop();
+        } else if (state === "RUNNING" && soundEnabled) {
+          BGM.start();
         }
       });
 
@@ -1296,11 +1721,14 @@
         if (soundEnabled) {
           ensureAudio();
           SFX.click();
+          if (state === "RUNNING") BGM.start();
+        } else {
+          BGM.stop();
         }
       });
 
       // ============================================================
-      // Hole Spawning
+      // Hole & Bird Spawning
       // ============================================================
       function spawnHole() {
         // Hole spawns just ahead of visible foreground edge so it glides smoothly up the road
@@ -1321,6 +1749,26 @@
         const minGap = currentSpeed * (jumpAirTime + 0.72);
         const extraGap = (1.8 + Math.random() * 4.4) * (currentSpeed / BASE_SPEED);
         nextHoleDist = minGap + extraGap;
+      }
+
+      function spawnBirdEvent() {
+        const dir = Math.random() < 0.5 ? 1 : -1;
+        // Drop z chosen so if Tatsuo keeps running without stopping, poop hits him at z=0!
+        // Time for poop to fall from y=4.05 to head y=1.85 under POOP_GRAVITY=7.4 is ~0.77s
+        const dropZ = Math.min(5.6, Math.max(3.4, currentSpeed * 0.78));
+        birdEvent = {
+          dir,
+          x: -dir * 5.4,
+          y: 4.35,
+          z: dropZ,
+          speedX: dir * 6.0,
+          wingPhase: 0,
+          dropped: false,
+          alertTimer: 1.55
+        };
+        // Give breathing room so no hole conflicts with stopping for the bird
+        nextHoleDist = Math.max(nextHoleDist, currentSpeed * 1.45);
+        SFX.bird();
       }
 
       // ============================================================
@@ -1407,37 +1855,93 @@
             tatsuo.speech = countdownIsRetry ? "いくぞー！" : "しゅっぱーつ！";
             tatsuo.speechTimer = 0.9;
             SFX.go();
+            BGM.start();
             setOverlayState();
           }
           return;
         }
 
         if (state === "RUNNING") {
-          // Smooth speed progression
+          if (soundEnabled && !BGM.isRunning()) {
+            BGM.start();
+          }
+
+          // Long-press stop detection & 3-second max stop timer
+          if (stopCooldown > 0) {
+            stopCooldown = Math.max(0, stopCooldown - dt);
+          }
+
+          if (pointerActive && !stopForcedRun) {
+            holdElapsed += dt;
+            if (!isStopped && holdElapsed >= HOLD_THRESHOLD && tatsuo.grounded && stopCooldown <= 0) {
+              enterStop();
+            }
+          } else if (keyStopHeld && !stopForcedRun && !isStopped && tatsuo.grounded && stopCooldown <= 0) {
+            enterStop();
+          }
+
+          if (isStopped) {
+            stopTimer += dt;
+            if (stopTimer >= MAX_STOP_TIME) {
+              // 3 seconds reached -> Tatsuo bursts forward automatically!
+              isStopped = false;
+              stopForcedRun = true;
+              stopCooldown = STOP_COOLDOWN;
+              tatsuo.expression = yaruki <= 1 ? "tired" : "happy";
+              tatsuo.speech = "もう待てなーい！";
+              tatsuo.speechTimer = 1.0;
+              SFX.forcedRun();
+              for (let i = 0; i < 8; i++) {
+                particles.push({
+                  x: (Math.random() - 0.5) * 0.65,
+                  y: 0.08,
+                  z: -0.25,
+                  vx: (Math.random() - 0.5) * 1.1,
+                  vy: 0.7 + Math.random() * 0.7,
+                  vz: -1.8,
+                  size: 5 + Math.random() * 3,
+                  color: "rgba(245, 232, 200, 0.9)",
+                  life: 0.35,
+                  maxLife: 0.35
+                });
+              }
+            }
+          }
+
+          // Smooth speed progression (0 while stopped via long-press)
           currentSpeed = Math.min(MAX_SPEED, BASE_SPEED + distanceM * 0.011);
-          const dz = currentSpeed * dt;
-          worldScroll += dz;
-          distanceM += dz * 1.45;
-          updateScoreHud();
-          updateProps(dz);
+          const effectiveSpeed = isStopped ? 0 : currentSpeed;
+          const dz = effectiveSpeed * dt;
 
-          // Running animation cycle
-          tatsuo.runPhase += dt * (currentSpeed * 2.55);
+          if (!isStopped) {
+            worldScroll += dz;
+            distanceM += dz * 1.45;
+            updateScoreHud();
+            updateProps(dz);
 
-          // Subtle running dust puffs
-          if (tatsuo.grounded && Math.random() < dt * 7) {
-            particles.push({
-              x: (Math.random() - 0.5) * 0.55,
-              y: 0.05,
-              z: -0.25,
-              vx: (Math.random() - 0.5) * 0.5,
-              vy: 0.45 + Math.random() * 0.4,
-              vz: -currentSpeed * 0.45,
-              size: 4 + Math.random() * 3,
-              color: "rgba(236, 218, 180, 0.72)",
-              life: 0.35,
-              maxLife: 0.35
-            });
+            // Running animation cycle
+            tatsuo.runPhase += dt * (currentSpeed * 2.55);
+
+            // Subtle running dust puffs
+            if (tatsuo.grounded && Math.random() < dt * 7) {
+              particles.push({
+                x: (Math.random() - 0.5) * 0.55,
+                y: 0.05,
+                z: -0.25,
+                vx: (Math.random() - 0.5) * 0.5,
+                vy: 0.45 + Math.random() * 0.4,
+                vz: -currentSpeed * 0.45,
+                size: 4 + Math.random() * 3,
+                color: "rgba(236, 218, 180, 0.72)",
+                life: 0.35,
+                maxLife: 0.35
+              });
+            }
+          } else {
+            // Impatient foot-twitch when approaching 3-second limit
+            if (stopTimer > MAX_STOP_TIME - 0.85) {
+              tatsuo.runPhase += dt * 22;
+            }
           }
 
           // Jump buffer & vertical physics
@@ -1453,19 +1957,24 @@
               tatsuo.vy = 0;
               tatsuo.grounded = true;
               tatsuo.hatLift = 0;
-              tatsuo.expression = yaruki <= 1 ? "tired" : "happy";
+              tatsuo.expression = isStopped ? "stopped" : (yaruki <= 1 ? "tired" : "happy");
               if (tatsuo.jumpBuffer > 0) {
                 executeJump();
+              } else if ((pointerActive && holdElapsed >= HOLD_THRESHOLD) || keyStopHeld) {
+                enterStop();
               }
             }
           } else {
             tatsuo.hatLift *= Math.pow(0.01, dt);
           }
 
-          // Spawn holes
-          nextHoleDist -= dz;
-          if (nextHoleDist <= 0) {
-            spawnHole();
+          // Spawn holes (only when moving forward and no bird poop is actively overhead)
+          if (!isStopped) {
+            nextHoleDist -= dz;
+            const birdBusy = birdEvent !== null || poops.some((p) => !p.splatted);
+            if (nextHoleDist <= 0 && !birdBusy) {
+              spawnHole();
+            }
           }
 
           // Move holes & check collisions
@@ -1474,7 +1983,6 @@
             h.z -= dz;
             h.frogPhase += dt * 4.5;
 
-            // Core danger zone check
             const dangerHalf = h.halfLen * 0.68;
             if (!h.cleared && Math.abs(h.z) < dangerHalf) {
               if (tatsuo.y < 0.24) {
@@ -1483,7 +1991,6 @@
               }
             }
 
-            // Cleared hole!
             if (!h.cleared && h.z < -dangerHalf) {
               h.cleared = true;
               holesCleared += 1;
@@ -1507,6 +2014,133 @@
               holes.splice(i, 1);
             }
           }
+
+          // Bird fly-by spawner (only when road near Tatsuo has no conflicting hole)
+          if (!birdEvent) {
+            nextBirdTime -= dt;
+            const holeNear = holes.some((h) => h.z > -1.2 && h.z < 5.5);
+            if (nextBirdTime <= 0 && !holeNear && distanceM > 12) {
+              spawnBirdEvent();
+              nextBirdTime = 7.5 + Math.random() * 5.0;
+            }
+          } else {
+            // Animate flying bird across the sky ahead of Tatsuo
+            const b = birdEvent;
+            b.wingPhase += dt * 16;
+            b.x += b.speedX * dt;
+            b.y = 4.35 + Math.sin(b.wingPhase * 0.5) * 0.16;
+            b.alertTimer = Math.max(0, b.alertTimer - dt);
+
+            // Drop poop right as bird crosses road center (x = 0)!
+            if (!b.dropped && ((b.dir > 0 && b.x >= 0) || (b.dir < 0 && b.x <= 0))) {
+              b.dropped = true;
+              hasSeenBird = true;
+              // Recompute z slightly so if Tatsuo is currently running, it targets z=0 at head height
+              const targetZ = isStopped
+                ? Math.max(1.85, b.z)
+                : Math.min(5.6, Math.max(3.1, currentSpeed * 0.77));
+              poops.push({
+                x: 0,
+                y: 4.05,
+                z: targetZ,
+                vy: 0,
+                splatted: false,
+                dodged: false
+              });
+              SFX.poopDrop();
+            }
+
+            if (Math.abs(b.x) > 7.5) {
+              birdEvent = null;
+            }
+          }
+
+          // Update falling & splatted bird poops
+          for (let i = poops.length - 1; i >= 0; i--) {
+            const p = poops[i];
+            p.z -= dz;
+
+            if (!p.splatted) {
+              p.vy -= POOP_GRAVITY * dt;
+              p.y += p.vy * dt;
+
+              // Check direct hit on Tatsuo!
+              if (Math.abs(p.z) < 0.62 && p.y <= tatsuo.y + 2.02 && p.y >= tatsuo.y + 0.35) {
+                poops.splice(i, 1);
+                triggerPoopHit();
+                return;
+              }
+
+              // Landed safely on the road!
+              if (p.y <= 0) {
+                p.y = 0;
+                p.vy = 0;
+                p.splatted = true;
+                for (let k = 0; k < 8; k++) {
+                  const a = (k / 8) * Math.PI * 2;
+                  particles.push({
+                    x: Math.cos(a) * 0.25,
+                    y: 0.08,
+                    z: p.z,
+                    vx: Math.cos(a) * 1.1,
+                    vy: 1.0 + Math.random() * 0.8,
+                    vz: (Math.random() - 0.5) * 0.5,
+                    size: 4 + Math.random() * 3,
+                    color: k % 2 === 0 ? "#f7f3e3" : "#7c6538",
+                    life: 0.4,
+                    maxLife: 0.4
+                  });
+                }
+                if (!p.dodged && p.z > 0.4) {
+                  p.dodged = true;
+                  SFX.clear();
+                  const msg = POOP_DODGE_CALLOUTS[Math.floor(Math.random() * POOP_DODGE_CALLOUTS.length)];
+                  floatTexts.push({
+                    text: msg,
+                    x: viewW * 0.5,
+                    y: viewH * 0.40,
+                    vy: -46,
+                    color: "#7eff8c",
+                    stroke: "#1d5c24",
+                    life: 0.9,
+                    maxLife: 0.9,
+                    size: 22
+                  });
+                }
+              }
+            }
+
+            if (p.z < -40) {
+              poops.splice(i, 1);
+            }
+          }
+
+          return;
+        }
+
+        if (state === "POOP_HIT") {
+          stateTimer += dt;
+          tatsuo.runPhase += dt * 15;
+          if (stateTimer >= 1.65) {
+            if (yaruki <= 0) {
+              triggerGameOver("poop");
+            } else {
+              // Brush it off and resume running safely!
+              tatsuo.hasPoopOnHead = false;
+              tatsuo.expression = yaruki <= 1 ? "tired" : "happy";
+              tatsuo.speech = "ぷはっ！気を取り直して！";
+              tatsuo.speechTimer = 1.05;
+              holes = holes.filter((h) => h.z < -1.5 || h.z > 5.0);
+              poops = [];
+              birdEvent = null;
+              nextHoleDist = Math.max(nextHoleDist, 4.5);
+              nextBirdTime = 7.5 + Math.random() * 4.5;
+              state = "RUNNING";
+              SFX.recover();
+              BGM.start();
+              setOverlayState();
+            }
+          }
           return;
         }
 
@@ -1515,22 +2149,20 @@
           if (tatsuo.fallHole) {
             tatsuo.fallHole.z += (0 - tatsuo.fallHole.z) * Math.min(1, dt * 14);
           }
-          // Sink comically into the hole
           if (tatsuo.y > -1.35) {
             tatsuo.vy -= 18 * dt;
             tatsuo.y = Math.max(-1.35, tatsuo.y + tatsuo.vy * dt);
           }
-          // Hat hangs in the air briefly then flutters down to the hole rim
           if (stateTimer > 0.28) {
             tatsuo.hatFallY = Math.min(0.65, tatsuo.hatFallY + dt * 1.15);
             tatsuo.hatFallX = Math.sin(stateTimer * 7) * 0.25 + 0.45;
             tatsuo.hatAngle = Math.sin(stateTimer * 8) * 0.35;
           }
-          tatsuo.runPhase += dt * 16; // legs kicking in the air!
+          tatsuo.runPhase += dt * 16;
 
           if (stateTimer >= 1.45) {
             if (yaruki <= 0) {
-              triggerGameOver();
+              triggerGameOver("hole");
             } else {
               state = "RECOVERING";
               stateTimer = 0;
@@ -1545,7 +2177,6 @@
 
         if (state === "RECOVERING") {
           stateTimer += dt;
-          // Hop cleanly out of the hole back onto solid road
           const p = Math.min(1, stateTimer / 0.55);
           tatsuo.y = -1.35 * (1 - p) + Math.sin(p * Math.PI) * 0.75;
           if (stateTimer >= 0.9) {
@@ -2013,9 +2644,37 @@
         }
       }
 
-      // Draw approaching hole cue right at the bottom of the screen
+      // Draw approaching hole cue & bird overhead alert
       function drawForegroundWarning() {
         if (state !== "RUNNING") return;
+
+        // Bird / falling poop warning cue
+        const activePoop = poops.some((p) => !p.splatted);
+        if ((birdEvent && birdEvent.alertTimer > 0) || activePoop) {
+          const alpha = 0.72 + 0.28 * Math.sin(runTime * 16);
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          const bx = viewW * 0.5;
+          const by = Math.max(96, horizonY - 22);
+          const text = !hasSeenBird ? "🐦 鳥だ！長押しでストップ！" : "🐦 フン注意！長押しで止まれ！";
+          ctx.font = "900 13.5px 'Hiragino Maru Gothic ProN', sans-serif";
+          const tw = ctx.measureText(text).width;
+          const bw = tw + 26;
+          ctx.fillStyle = "#2b4d8a";
+          ctx.strokeStyle = "#ffe570";
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.roundRect(bx - bw * 0.5, by - 16, bw, 32, 16);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = "#ffffff";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(text, bx, by + 1);
+          ctx.restore();
+        }
+
         let approaching = null;
         for (const h of holes) {
           if (h.z > 5.0 && h.z < 7.4) {
@@ -2088,29 +2747,40 @@
         const cx = charPt.x;
         const cy = charPt.y;
 
-        const isRunning = state === "RUNNING" && tatsuo.grounded;
+        const isStoppedPose = state === "RUNNING" && isStopped && tatsuo.grounded;
+        const isPoopHit = state === "POOP_HIT";
+        const isRunning = state === "RUNNING" && tatsuo.grounded && !isStopped;
         const isJumping = !tatsuo.grounded && state === "RUNNING";
         const isFalling = state === "FALLING";
         const isCountdown = state === "COUNTDOWN";
         const isIdleWave = state === "TITLE" || state === "ENDED";
         const isGameOver = state === "GAMEOVER";
+        const isImpatient = isStoppedPose && stopTimer > MAX_STOP_TIME - 0.85;
 
         const phase = tatsuo.runPhase;
         const bob = isRunning
           ? Math.abs(Math.sin(phase)) * s * 0.12
           : isCountdown
             ? Math.abs(Math.sin(phase)) * s * 0.09
-            : isIdleWave
-              ? Math.sin(phase) * s * 0.04
-              : 0;
+            : isStoppedPose
+              ? (isImpatient ? Math.abs(Math.sin(phase)) * s * 0.05 : -s * 0.06)
+              : isPoopHit
+                ? Math.sin(phase * 0.8) * s * 0.04
+                : isIdleWave
+                  ? Math.sin(phase) * s * 0.04
+                  : 0;
 
         const bodyTilt = isRunning
           ? Math.sin(phase) * 0.09
           : isFalling
             ? Math.sin(phase * 0.7) * 0.28
-            : isGameOver
-              ? 0.06
-              : 0;
+            : isPoopHit
+              ? Math.sin(phase * 0.65) * 0.14
+              : isImpatient
+                ? Math.sin(phase) * 0.06
+                : isGameOver
+                  ? 0.06
+                  : 0;
 
         ctx.translate(cx, cy - bob);
         ctx.rotate(bodyTilt);
@@ -2121,11 +2791,10 @@
         ctx.lineCap = "round";
 
         // ---- LEGS & CHUNKY RED SNEAKERS ----
-        const leftSwing = isRunning ? Math.sin(phase) : isFalling ? Math.sin(phase) * 1.2 : 0;
-        const rightSwing = isRunning ? -Math.sin(phase) : isFalling ? -Math.sin(phase) * 1.2 : 0;
+        const leftSwing = (isRunning || isImpatient) ? Math.sin(phase) : isFalling ? Math.sin(phase) * 1.2 : 0;
+        const rightSwing = (isRunning || isImpatient) ? -Math.sin(phase) : isFalling ? -Math.sin(phase) * 1.2 : 0;
 
         function drawLeg(side, swing) {
-          // side: -1 left, +1 right
           const hipX = side * s * 0.22;
           const hipY = -s * 0.56;
           let footX = side * s * 0.25;
@@ -2136,11 +2805,18 @@
             footX = side * s * 0.42;
             footY = -s * 0.24;
             shoeScale = 1.08;
+          } else if (isStoppedPose) {
+            // Wide bracing brake stance (with impatient heel-tap near 3s)
+            footX = side * s * 0.36;
+            footY = -s * 0.04 - (isImpatient ? Math.max(0, swing) * s * 0.12 : 0);
+            shoeScale = 1.08;
+          } else if (isPoopHit) {
+            footX = side * s * 0.28;
+            footY = -s * 0.05;
           } else if (isGameOver) {
             footX = side * s * 0.36;
             footY = -s * 0.04;
           } else if (isRunning || isFalling) {
-            // Front-facing 3D stride: knee lifts toward camera!
             const lift = Math.max(0, swing);
             footY = -s * 0.06 - lift * s * 0.34;
             footX = side * s * (0.24 + lift * 0.06);
@@ -2261,11 +2937,20 @@
             handX = side * s * 0.68;
             handY = torsoY - s * 0.64;
             handScale = 1.1;
+          } else if (isStoppedPose) {
+            // Bracing hands out to sides to halt!
+            handX = side * s * 0.72;
+            handY = torsoY - s * 0.16;
+            handScale = 1.08;
+          } else if (isPoopHit) {
+            // Waving hands frantically in front of nose ("臭い臭い！")
+            handX = side * s * (0.30 + Math.sin(phase * 1.4 + side) * 0.16);
+            handY = torsoY - s * 0.56 + Math.cos(phase * 1.4) * s * 0.08;
+            handScale = 1.06;
           } else if (isFalling) {
             handX = side * s * 0.66;
             handY = torsoY - s * 0.68 + Math.sin(phase * 1.4 + side) * s * 0.12;
           } else if (isIdleWave && side === 1) {
-            // Cheerfully waving right hand!
             handX = s * 0.66 + Math.sin(runTime * 7.5) * s * 0.12;
             handY = torsoY - s * 0.64;
           } else if (isCountdown) {
@@ -2323,8 +3008,8 @@
           ctx.stroke();
         }
 
-        // Face circle
-        ctx.fillStyle = "#ffd4b0";
+        // Face circle (slightly greenish when stinky!)
+        ctx.fillStyle = tatsuo.expression === "stinky" ? "#e5dfb0" : "#ffd4b0";
         ctx.beginPath();
         ctx.arc(0, headY, headR, 0, Math.PI * 2);
         ctx.fill();
@@ -2344,9 +3029,11 @@
         ctx.fill();
 
         // Rosy apple cheeks
-        ctx.fillStyle = "rgba(255, 108, 108, 0.48)";
+        ctx.fillStyle = tatsuo.expression === "stinky" ? "rgba(130, 178, 84, 0.45)" : "rgba(255, 108, 108, 0.48)";
         ctx.beginPath();
         ctx.ellipse(-headR * 0.54, headY + headR * 0.22, headR * 0.20, headR * 0.13, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
         ctx.ellipse(headR * 0.54, headY + headR * 0.22, headR * 0.20, headR * 0.13, 0, 0, Math.PI * 2);
         ctx.fill();
 
@@ -2354,8 +3041,25 @@
         const eyeY = headY + headR * 0.02;
         const eyeX = headR * 0.34;
 
-        if (tatsuo.expression === "shocked") {
-          // Huge shocked white eyes with tiny pupils!
+        if (tatsuo.expression === "stinky") {
+          // Scrunched-up "> <" disgusted eyes!
+          ctx.strokeStyle = outline;
+          ctx.lineWidth = Math.max(2, lw * 1.05);
+          for (const side of [-1, 1]) {
+            const ex = side * eyeX;
+            ctx.beginPath();
+            ctx.moveTo(ex - side * headR * 0.14, eyeY - headR * 0.12);
+            ctx.lineTo(ex + side * headR * 0.10, eyeY);
+            ctx.lineTo(ex - side * headR * 0.14, eyeY + headR * 0.12);
+            ctx.stroke();
+          }
+          // Wavy grossed-out mouth
+          ctx.beginPath();
+          ctx.moveTo(-headR * 0.26, headY + headR * 0.44);
+          ctx.quadraticCurveTo(-headR * 0.12, headY + headR * 0.32, 0, headY + headR * 0.44);
+          ctx.quadraticCurveTo(headR * 0.12, headY + headR * 0.56, headR * 0.26, headY + headR * 0.44);
+          ctx.stroke();
+        } else if (tatsuo.expression === "shocked") {
           for (const side of [-1, 1]) {
             ctx.fillStyle = "#ffffff";
             ctx.strokeStyle = outline;
@@ -2370,7 +3074,6 @@
             ctx.arc(side * eyeX, eyeY, headR * 0.07, 0, Math.PI * 2);
             ctx.fill();
           }
-          // Shocked open mouth
           ctx.fillStyle = "#a32222";
           ctx.strokeStyle = outline;
           ctx.beginPath();
@@ -2378,7 +3081,6 @@
           ctx.fill();
           ctx.stroke();
         } else if (tatsuo.expression === "sad") {
-          // Swirly/droopy game-over eyes
           ctx.strokeStyle = outline;
           ctx.lineWidth = lw;
           for (const side of [-1, 1]) {
@@ -2387,12 +3089,12 @@
             ctx.lineTo(side * eyeX + headR * 0.14, eyeY - headR * 0.06);
             ctx.stroke();
           }
-          // Wavy sad mouth
           ctx.beginPath();
           ctx.arc(0, headY + headR * 0.62, headR * 0.22, Math.PI * 1.15, Math.PI * 1.85);
           ctx.stroke();
         } else {
-          // Cheerful / Jumping / Tired determined cartoon eyes
+          // Cheerful / Jumping / Stopped (looking up!) / Tired
+          const pupilOffsetY = tatsuo.expression === "stopped" ? -headR * 0.07 : headR * 0.02;
           for (const side of [-1, 1]) {
             ctx.fillStyle = "#ffffff";
             ctx.strokeStyle = outline;
@@ -2404,26 +3106,23 @@
 
             ctx.fillStyle = "#23140b";
             ctx.beginPath();
-            ctx.arc(side * eyeX, eyeY + headR * 0.02, headR * 0.11, 0, Math.PI * 2);
+            ctx.arc(side * eyeX, eyeY + pupilOffsetY, headR * 0.11, 0, Math.PI * 2);
             ctx.fill();
 
-            // Sparkle highlight
             ctx.fillStyle = "#ffffff";
             ctx.beginPath();
-            ctx.arc(side * eyeX - headR * 0.04, eyeY - headR * 0.04, headR * 0.045, 0, Math.PI * 2);
+            ctx.arc(side * eyeX - headR * 0.04, eyeY + pupilOffsetY - headR * 0.05, headR * 0.045, 0, Math.PI * 2);
             ctx.fill();
 
-            // Thick comical eyebrows
             ctx.strokeStyle = "#2d1f18";
             ctx.lineWidth = Math.max(2, s * 0.065);
-            const browLift = tatsuo.expression === "jump" ? -headR * 0.08 : 0;
+            const browLift = (tatsuo.expression === "jump" || tatsuo.expression === "stopped") ? -headR * 0.09 : 0;
             ctx.beginPath();
             ctx.moveTo(side * (eyeX - headR * 0.18), eyeY - headR * 0.28 + browLift);
             ctx.lineTo(side * (eyeX + headR * 0.18), eyeY - headR * 0.23 + browLift);
             ctx.stroke();
           }
 
-          // Mouth
           ctx.strokeStyle = outline;
           ctx.lineWidth = lw * 0.9;
           if (tatsuo.expression === "jump") {
@@ -2433,15 +3132,20 @@
             ctx.closePath();
             ctx.fill();
             ctx.stroke();
+          } else if (tatsuo.expression === "stopped") {
+            // Tense little "o" mouth while braking and watching sky!
+            ctx.fillStyle = "#d93d3d";
+            ctx.beginPath();
+            ctx.arc(0, headY + headR * 0.44, headR * 0.14, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
           } else if (tatsuo.expression === "tired") {
-            // Determined clenched grit + blue sweatdrop
             ctx.fillStyle = "#ffffff";
             ctx.beginPath();
             ctx.roundRect(-headR * 0.22, headY + headR * 0.36, headR * 0.44, headR * 0.18, headR * 0.07);
             ctx.fill();
             ctx.stroke();
           } else {
-            // Big joyful grin!
             ctx.fillStyle = "#d93d3d";
             ctx.beginPath();
             ctx.arc(0, headY + headR * 0.32, headR * 0.26, 0.1, Math.PI - 0.1);
@@ -2457,8 +3161,8 @@
         ctx.arc(0, headY + headR * 0.19, headR * 0.065, 0, Math.PI * 2);
         ctx.fill();
 
-        // Sweatdrop when yaruki <= 2 or jumping hard
-        if ((yaruki <= 2 && state !== "TITLE" && state !== "ENDED") || tatsuo.expression === "shocked") {
+        // Sweatdrop when low yaruki, impatiently stopped, or shocked
+        if ((yaruki <= 2 && state !== "TITLE" && state !== "ENDED") || tatsuo.expression === "shocked" || isImpatient) {
           ctx.fillStyle = "#5ed3ff";
           ctx.strokeStyle = "#1c6ea4";
           ctx.lineWidth = lw * 0.6;
@@ -2473,9 +3177,42 @@
         }
 
         // ---- ICONIC STRAW HAT (麦わら帽子) ----
-        // During falling, hat pops off and floats separately (drawn after unclipping below)
         if (!isFalling) {
-          drawStrawHat(0, headY - headR * 0.56 - tatsuo.hatLift * s, s, 0, outline, lw);
+          const hatTopY = headY - headR * 0.56 - tatsuo.hatLift * s;
+          drawStrawHat(0, hatTopY, s, 0, outline, lw);
+
+          // Comical bird poop splat + rising wavy green stink lines when hit!
+          if (tatsuo.hasPoopOnHead) {
+            const py = hatTopY - s * 0.44;
+            ctx.fillStyle = "#f7f4e4";
+            ctx.strokeStyle = "#5a4626";
+            ctx.lineWidth = Math.max(1.5, lw * 0.7);
+            ctx.beginPath();
+            ctx.ellipse(0, py + s * 0.04, s * 0.24, s * 0.11, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = "#7a6134";
+            ctx.beginPath();
+            ctx.arc(-s * 0.03, py - s * 0.03, s * 0.11, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            // Wavy green stink fumes rising!
+            ctx.strokeStyle = "rgba(116, 178, 52, 0.9)";
+            ctx.lineWidth = Math.max(2, s * 0.045);
+            for (const sx of [-0.26, 0, 0.26]) {
+              ctx.beginPath();
+              const baseX = sx * s;
+              const phaseOff = runTime * 9 + sx * 6;
+              ctx.moveTo(baseX, py - s * 0.14);
+              ctx.bezierCurveTo(
+                baseX + Math.sin(phaseOff) * s * 0.12, py - s * 0.34,
+                baseX - Math.sin(phaseOff) * s * 0.12, py - s * 0.52,
+                baseX + Math.sin(phaseOff + 1) * s * 0.08, py - s * 0.72
+              );
+              ctx.stroke();
+            }
+          }
         }
 
         ctx.restore();
@@ -2615,6 +3352,216 @@
       }
 
       // ============================================================
+      // Comical Swooping Bird, Falling Poop & 3-Second Stop Gauge
+      // ============================================================
+      function drawBirdEvent() {
+        if (!birdEvent) return;
+        const b = birdEvent;
+        const pt = project(b.x, b.y, b.z);
+        if (!pt || pt.scale < 6) return;
+        const s = pt.scale * 0.58;
+
+        ctx.save();
+        ctx.translate(pt.x, pt.y);
+        if (b.dir < 0) ctx.scale(-1, 1);
+
+        const outline = "#231914";
+        const lw = Math.max(2, s * 0.09);
+        const wingFlap = Math.sin(b.wingPhase);
+
+        // Back wing
+        ctx.fillStyle = "#364459";
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = lw;
+        ctx.beginPath();
+        ctx.ellipse(-s * 0.12, -s * 0.28 + wingFlap * s * 0.42, s * 0.46, s * 0.22, -0.45 + wingFlap * 0.55, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Tail feathers
+        ctx.fillStyle = "#2c384a";
+        ctx.beginPath();
+        ctx.moveTo(-s * 0.65, 0);
+        ctx.lineTo(-s * 1.15, -s * 0.26);
+        ctx.lineTo(-s * 1.05, s * 0.14);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Plump comical bird body
+        ctx.fillStyle = "#485b75";
+        ctx.beginPath();
+        ctx.ellipse(0, 0, s * 0.72, s * 0.46, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // White belly patch
+        ctx.fillStyle = "#e8eef5";
+        ctx.beginPath();
+        ctx.ellipse(s * 0.08, s * 0.14, s * 0.46, s * 0.24, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Front flapping wing
+        ctx.fillStyle = "#5c7494";
+        ctx.beginPath();
+        ctx.ellipse(-s * 0.05, s * 0.04 + wingFlap * s * 0.34, s * 0.48, s * 0.22, -0.25 + wingFlap * 0.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Orange comical beak
+        ctx.fillStyle = "#ff9f1c";
+        ctx.beginPath();
+        ctx.moveTo(s * 0.62, -s * 0.14);
+        ctx.lineTo(s * 1.12, -s * 0.02);
+        ctx.lineTo(s * 0.62, s * 0.14);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Big cheeky eye
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(s * 0.42, -s * 0.12, s * 0.19, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#16110e";
+        ctx.beginPath();
+        ctx.arc(s * 0.47, -s * 0.10, s * 0.09, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      function drawPoops(onlyGround = false) {
+        for (const p of poops) {
+          if (onlyGround && !p.splatted) continue;
+          if (!onlyGround && p.splatted) continue;
+
+          const groundPt = project(p.x, 0, p.z);
+          if (!groundPt || groundPt.scale < 5) continue;
+
+          if (p.splatted) {
+            // Harmless comical ground splat on the farm road
+            const s = groundPt.scale;
+            ctx.save();
+            ctx.translate(groundPt.x, groundPt.y);
+            ctx.fillStyle = "#f7f4e4";
+            ctx.strokeStyle = "#5c4829";
+            ctx.lineWidth = Math.max(1.2, s * 0.032);
+            ctx.beginPath();
+            ctx.ellipse(0, 0, s * 0.34, s * 0.13, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = "#7a6134";
+            ctx.beginPath();
+            ctx.ellipse(0, -s * 0.02, s * 0.18, s * 0.07, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          } else {
+            // 1. Growing target shadow on the road directly below the falling poop!
+            const heightRatio = Math.max(0, Math.min(1, 1 - p.y / 4.2));
+            const gs = groundPt.scale;
+            ctx.save();
+            ctx.fillStyle = `rgba(42, 24, 10, ${0.18 + heightRatio * 0.42})`;
+            ctx.strokeStyle = `rgba(255, 224, 71, ${0.35 + heightRatio * 0.55})`;
+            ctx.lineWidth = Math.max(1.5, gs * 0.03);
+            ctx.beginPath();
+            ctx.ellipse(
+              groundPt.x,
+              groundPt.y,
+              gs * (0.20 + heightRatio * 0.24),
+              gs * (0.08 + heightRatio * 0.09),
+              0, 0, Math.PI * 2
+            );
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+
+            // 2. Falling comical poop droplet in 3D space!
+            const pt = project(p.x, p.y, p.z);
+            if (!pt) continue;
+            const s = pt.scale;
+            ctx.save();
+            ctx.translate(pt.x, pt.y);
+
+            // Falling motion streaks above it
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.72)";
+            ctx.lineWidth = Math.max(1.5, s * 0.035);
+            ctx.beginPath();
+            ctx.moveTo(-s * 0.10, -s * 0.30);
+            ctx.lineTo(-s * 0.10, -s * 0.62);
+            ctx.moveTo(s * 0.10, -s * 0.24);
+            ctx.lineTo(s * 0.10, -s * 0.52);
+            ctx.stroke();
+
+            // White outer drop + brown swirl center
+            ctx.fillStyle = "#fbf8ea";
+            ctx.strokeStyle = "#4d381d";
+            ctx.lineWidth = Math.max(1.8, s * 0.045);
+            ctx.beginPath();
+            ctx.moveTo(0, -s * 0.30);
+            ctx.quadraticCurveTo(s * 0.26, -s * 0.02, s * 0.20, s * 0.16);
+            ctx.arc(0, s * 0.14, s * 0.20, 0, Math.PI);
+            ctx.quadraticCurveTo(-s * 0.26, -s * 0.02, 0, -s * 0.30);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = "#7a6134";
+            ctx.beginPath();
+            ctx.arc(0, s * 0.12, s * 0.11, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+        }
+      }
+
+      function drawStopGauge() {
+        if (state !== "RUNNING" || !isStopped) return;
+        const groundPt = project(0, 0, 0);
+        if (!groundPt) return;
+
+        const remain = Math.max(0, MAX_STOP_TIME - stopTimer);
+        const ratio = remain / MAX_STOP_TIME;
+        const bx = groundPt.x;
+        const by = Math.min(viewH - 38, groundPt.y + 38);
+        const w = 136;
+        const h = 26;
+
+        ctx.save();
+        ctx.fillStyle = "rgba(255, 250, 236, 0.94)";
+        ctx.strokeStyle = "#4a2c16";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.roundRect(bx - w * 0.5, by - h * 0.5, w, h, 13);
+        ctx.fill();
+        ctx.stroke();
+
+        // Remaining time fill bar (green -> amber -> red)
+        const fillColor = ratio > 0.45 ? "#38b849" : ratio > 0.25 ? "#ff9f1c" : "#e63946";
+        const pad = 4;
+        const innerW = Math.max(0, (w - pad * 2) * ratio);
+        if (innerW > 2) {
+          ctx.fillStyle = fillColor;
+          ctx.beginPath();
+          ctx.roundRect(bx - w * 0.5 + pad, by - h * 0.5 + pad, innerW, h - pad * 2, 9);
+          ctx.fill();
+        }
+
+        ctx.font = "900 12px 'Hiragino Maru Gothic ProN', sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "rgba(74, 44, 22, 0.85)";
+        const label = `ストップ ${remain.toFixed(1)}秒`;
+        ctx.strokeText(label, bx, by + 1);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText(label, bx, by + 1);
+        ctx.restore();
+      }
+
+      // ============================================================
       // Main Render Pass
       // ============================================================
       function render() {
@@ -2627,36 +3574,38 @@
         drawSkyAndMountains();
         drawGroundAndFarmRoad();
 
-        // Sort props back-to-front (smaller z = farther away = draw first)
         props.sort((a, b) => a.z - b.z);
-
         drawPowerLines();
 
-        // Draw far props behind Tatsuo (z <= 0)
         for (const p of props) {
           if (p.z <= 0) drawProp(p);
         }
 
-        // Draw holes back-to-front
         holes.sort((a, b) => a.z - b.z);
         for (const h of holes) {
           drawHole(h, false);
         }
 
+        // Draw splatted bird poops on the road surface
+        drawPoops(true);
+
         // Draw Tatsuo in screen center
         drawTatsuo();
 
-        // If Tatsuo is falling into a hole, draw the hole's front lip over him for true depth!
         if (tatsuo.y < -0.02 && tatsuo.fallHole) {
           drawHole(tatsuo.fallHole, true);
         }
 
-        // Draw foreground props in front of Tatsuo (z > 0)
         for (const p of props) {
           if (p.z > 0) drawProp(p);
         }
 
+        // Draw falling poops & swooping bird in foreground/sky!
+        drawPoops(false);
+        drawBirdEvent();
+
         drawParticlesAndTexts();
+        drawStopGauge();
         drawForegroundWarning();
         ctx.restore();
       }
