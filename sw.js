@@ -1,4 +1,4 @@
-const CACHE_NAME = "ganbare-tatsuo-v2";
+const CACHE_NAME = "ganbare-tatsuo-v3";
 const ASSETS = [
   "./",
   "./index.html",
@@ -25,6 +25,25 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
+
+  // Network-first for HTML page navigations so GitHub Pages updates appear immediately when online
+  const isNav = event.request.mode === "navigate" || (event.request.headers.get("accept") || "").includes("text/html");
+  if (isNav) {
+    event.respondWith(
+      fetch(event.request)
+        .then((response) => {
+          if (response && response.status === 200) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match(event.request).then((res) => res || caches.match("./index.html")))
+    );
+    return;
+  }
+
+  // Cache-first with background refresh for icons and manifest
   event.respondWith(
     caches.match(event.request).then((cached) => {
       const networkFetch = fetch(event.request)
