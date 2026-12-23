@@ -1,0 +1,2753 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>がんばれ！　たつお！ — 農道3Dジャンプゲーム</title>
+  <meta name="description" content="スマホで遊べる3D視点の農道ジャンプゲーム。主人公たつおが画面手前へ走り、タップで穴をジャンプして進みます。" />
+  <meta name="theme-color" content="#3a9be8" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="たつお！" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cellipse cx='32' cy='40' rx='28' ry='10' fill='%23f4cf6d' stroke='%234a2c16' stroke-width='4'/%3E%3Cpath d='M16 38 A16 16 0 0 1 48 38 Z' fill='%23f8db84' stroke='%234a2c16' stroke-width='4'/%3E%3Crect x='16' y='32' width='32' height='6' rx='3' fill='%23e63946' stroke='%234a2c16' stroke-width='3'/%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --wood-dark: #4a2c16;
+      --wood-mid: #7c4a24;
+      --wood-light: #b97a45;
+      --cream: #fff9eb;
+      --accent-green: #38a845;
+      --accent-green-dark: #23752d;
+      --accent-amber: #ff9f1c;
+      --accent-red: #e63946;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #7ec8f2;
+      font-family: "Hiragino Maru Gothic ProN", "Rounded Mplus 1c", "BIZ UDPGothic", "Yu Gothic", "Meiryo", system-ui, sans-serif;
+      touch-action: none;
+    }
+
+    #game-root {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      touch-action: none;
+    }
+
+    #game-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+
+    /* HUD */
+    #hud {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      padding: max(12px, env(safe-area-inset-top)) 14px 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      pointer-events: none;
+      z-index: 10;
+      opacity: 0;
+      transition: opacity 0.25s ease;
+    }
+
+    #hud.visible {
+      opacity: 1;
+    }
+
+    .hud-panel {
+      background: rgba(255, 250, 236, 0.92);
+      border: 3px solid var(--wood-dark);
+      border-radius: 18px;
+      box-shadow: 0 4px 0 rgba(74, 44, 22, 0.35);
+      padding: 8px 12px;
+      backdrop-filter: blur(4px);
+    }
+
+    .yaruki-box {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 162px;
+    }
+
+    .yaruki-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+    }
+
+    .yaruki-label {
+      font-size: 13px;
+      font-weight: 900;
+      color: var(--wood-dark);
+      letter-spacing: 0.04em;
+    }
+
+    .yaruki-count {
+      font-size: 13px;
+      font-weight: 900;
+      color: #d94e1f;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .yaruki-flames {
+      display: flex;
+      gap: 5px;
+      align-items: center;
+    }
+
+    .flame-pip {
+      width: 24px;
+      height: 24px;
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+      background: #ffe9c7;
+      border: 2px solid #d49c5d;
+      transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.25s ease, background 0.25s ease;
+    }
+
+    .flame-pip.active {
+      background: linear-gradient(180deg, #fff1b8 0%, #ffb703 100%);
+      border-color: #c85a17;
+      transform: scale(1);
+    }
+
+    .flame-pip.empty {
+      background: #e3ddd2;
+      border-color: #b4aba0;
+      opacity: 0.55;
+      transform: scale(0.86);
+    }
+
+    .flame-pip.losing {
+      animation: pipDrop 0.45s ease;
+    }
+
+    @keyframes pipDrop {
+      0% { transform: scale(1.35) rotate(-10deg); }
+      40% { transform: scale(0.7) rotate(12deg); }
+      100% { transform: scale(0.86) rotate(0deg); }
+    }
+
+    .yaruki-box.shake {
+      animation: hudShake 0.42s ease;
+    }
+
+    @keyframes hudShake {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-7px) rotate(-2deg); }
+      45% { transform: translateX(6px) rotate(2deg); }
+      70% { transform: translateX(-4px); }
+    }
+
+    .score-box {
+      text-align: right;
+      min-width: 112px;
+    }
+
+    .score-main {
+      font-size: 20px;
+      font-weight: 900;
+      color: var(--wood-dark);
+      line-height: 1.1;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .score-sub {
+      font-size: 12px;
+      font-weight: 800;
+      color: #6b533b;
+      margin-top: 2px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Countdown overlay */
+    #countdown-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      padding-top: min(20vh, 150px);
+      pointer-events: none;
+      z-index: 15;
+      opacity: 0;
+      transition: opacity 0.2s ease;
+    }
+
+    #countdown-overlay.visible {
+      opacity: 1;
+    }
+
+    .countdown-caption {
+      font-size: clamp(16px, 4.2vw, 22px);
+      font-weight: 900;
+      color: #fff;
+      background: rgba(74, 44, 22, 0.82);
+      border: 3px solid #fff7e0;
+      padding: 6px 20px;
+      border-radius: 999px;
+      box-shadow: 0 5px 14px rgba(0, 0, 0, 0.22);
+      margin-bottom: 10px;
+      letter-spacing: 0.06em;
+    }
+
+    .countdown-number {
+      font-size: clamp(78px, 22vw, 128px);
+      font-weight: 900;
+      line-height: 1;
+      color: #ffe047;
+      -webkit-text-stroke: 5px #5a2b0c;
+      paint-order: stroke fill;
+      text-shadow: 0 8px 0 #5a2b0c, 0 14px 24px rgba(0, 0, 0, 0.28);
+      transform: scale(1);
+    }
+
+    .countdown-number.go {
+      font-size: clamp(54px, 15vw, 90px);
+      color: #6bff7a;
+      -webkit-text-stroke: 5px #1b5c22;
+      text-shadow: 0 8px 0 #1b5c22, 0 14px 24px rgba(0, 0, 0, 0.28);
+    }
+
+    .countdown-number.pop {
+      animation: countPop 0.48s cubic-bezier(0.22, 1.45, 0.36, 1);
+    }
+
+    @keyframes countPop {
+      0% { transform: scale(1.65); opacity: 0.2; }
+      55% { transform: scale(0.95); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    /* Bottom tap hint (subtle, fades out after first jump) */
+    #tap-hint {
+      position: absolute;
+      left: 50%;
+      bottom: max(22px, env(safe-area-inset-bottom));
+      transform: translateX(-50%);
+      background: rgba(74, 44, 22, 0.78);
+      color: #fff9e6;
+      border: 2px solid #ffe49c;
+      border-radius: 999px;
+      padding: 8px 18px;
+      font-size: 14px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      pointer-events: none;
+      z-index: 12;
+      opacity: 0;
+      transition: opacity 0.3s ease;
+      white-space: nowrap;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+    }
+
+    #tap-hint.visible {
+      opacity: 1;
+      animation: hintBounce 1.4s ease-in-out infinite;
+    }
+
+    @keyframes hintBounce {
+      0%, 100% { transform: translateX(-50%) translateY(0); }
+      50% { transform: translateX(-50%) translateY(-5px); }
+    }
+
+    /* Modal Screens (Title, Game Over, Exit) */
+    .screen-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: max(24px, env(safe-area-inset-top)) 20px max(28px, env(safe-area-inset-bottom));
+      z-index: 20;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.28s ease;
+    }
+
+    .screen-overlay.visible {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    #title-screen {
+      background: linear-gradient(180deg, rgba(25, 65, 110, 0.22) 0%, rgba(25, 65, 110, 0.0) 42%, rgba(56, 34, 14, 0.28) 100%);
+    }
+
+    .title-header {
+      text-align: center;
+      margin-top: min(3vh, 22px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .title-sign {
+      position: relative;
+      background: linear-gradient(180deg, #fff4d2 0%, #f7d996 100%);
+      border: 5px solid var(--wood-dark);
+      border-radius: 26px;
+      padding: 16px 26px 14px;
+      box-shadow: 0 8px 0 var(--wood-dark), 0 16px 28px rgba(0, 0, 0, 0.25);
+      transform: rotate(-1.2deg);
+    }
+
+    .title-sign::before,
+    .title-sign::after {
+      content: "";
+      position: absolute;
+      top: 12px;
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: #8c5a32;
+      border: 2px solid var(--wood-dark);
+    }
+    .title-sign::before { left: 12px; }
+    .title-sign::after { right: 12px; }
+
+    .game-title {
+      margin: 0;
+      font-size: clamp(28px, 7.8vw, 46px);
+      font-weight: 900;
+      color: #ff5a1f;
+      -webkit-text-stroke: 4px #ffffff;
+      paint-order: stroke fill;
+      text-shadow: 0 4px 0 #7a280a;
+      letter-spacing: 0.04em;
+      line-height: 1.2;
+      white-space: nowrap;
+    }
+
+    .title-sub {
+      margin: 6px 0 0;
+      font-size: clamp(13px, 3.4vw, 15px);
+      font-weight: 800;
+      color: var(--wood-dark);
+    }
+
+    .title-best {
+      display: inline-block;
+      background: rgba(255, 250, 236, 0.92);
+      border: 2.5px solid var(--wood-dark);
+      border-radius: 999px;
+      padding: 5px 14px;
+      font-size: 13px;
+      font-weight: 900;
+      color: var(--wood-dark);
+      box-shadow: 0 3px 0 rgba(74, 44, 22, 0.35);
+    }
+
+    .title-actions {
+      width: 100%;
+      max-width: 310px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      align-items: center;
+      margin-bottom: min(2vh, 14px);
+    }
+
+    .btn {
+      width: 100%;
+      border: 4px solid var(--wood-dark);
+      border-radius: 20px;
+      padding: 15px 22px;
+      font-family: inherit;
+      font-size: 20px;
+      font-weight: 900;
+      letter-spacing: 0.08em;
+      cursor: pointer;
+      transition: transform 0.1s ease, box-shadow 0.1s ease, filter 0.15s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .btn:active {
+      transform: translateY(4px);
+    }
+
+    .btn-start {
+      background: linear-gradient(180deg, #69df58 0%, #2eb83b 100%);
+      color: #ffffff;
+      text-shadow: 0 2px 0 #1b6b22;
+      box-shadow: 0 6px 0 #1b6b22, 0 12px 20px rgba(0, 0, 0, 0.24);
+    }
+
+    .btn-start:active {
+      box-shadow: 0 2px 0 #1b6b22, 0 4px 8px rgba(0, 0, 0, 0.2);
+    }
+
+    .btn-exit {
+      background: linear-gradient(180deg, #fff5dc 0%, #e7c994 100%);
+      color: var(--wood-dark);
+      box-shadow: 0 5px 0 var(--wood-dark), 0 10px 16px rgba(0, 0, 0, 0.18);
+      font-size: 17px;
+      padding: 12px 20px;
+    }
+
+    .btn-exit:active {
+      box-shadow: 0 1px 0 var(--wood-dark);
+    }
+
+    .sound-toggle {
+      background: rgba(255, 250, 236, 0.9);
+      border: 2.5px solid var(--wood-dark);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--wood-dark);
+      cursor: pointer;
+      box-shadow: 0 3px 0 rgba(74, 44, 22, 0.32);
+    }
+
+    .sound-toggle:active {
+      transform: translateY(2px);
+    }
+
+    /* Game Over & Exit Cards */
+    #gameover-screen,
+    #exit-screen {
+      justify-content: center;
+      background: rgba(28, 18, 10, 0.42);
+      backdrop-filter: blur(3px);
+    }
+
+    .modal-card {
+      width: 100%;
+      max-width: 340px;
+      background: var(--cream);
+      border: 5px solid var(--wood-dark);
+      border-radius: 26px;
+      padding: 22px 22px 20px;
+      box-shadow: 0 10px 0 var(--wood-dark), 0 20px 36px rgba(0, 0, 0, 0.35);
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .modal-title {
+      margin: 0;
+      font-size: 30px;
+      font-weight: 900;
+      color: #d93829;
+      letter-spacing: 0.05em;
+    }
+
+    .modal-title.sunset {
+      color: #c85a17;
+      font-size: 26px;
+    }
+
+    .modal-quote {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 800;
+      color: #5c4028;
+      background: #f5e6c8;
+      border-radius: 14px;
+      padding: 10px 12px;
+      line-height: 1.5;
+    }
+
+    .result-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .result-item {
+      background: #fff;
+      border: 2.5px solid #d5b88c;
+      border-radius: 14px;
+      padding: 10px 8px;
+    }
+
+    .result-label {
+      font-size: 12px;
+      font-weight: 800;
+      color: #7c6147;
+    }
+
+    .result-value {
+      font-size: 22px;
+      font-weight: 900;
+      color: var(--wood-dark);
+      margin-top: 2px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .new-record-badge {
+      display: inline-block;
+      background: #ff5a1f;
+      color: #fff;
+      font-size: 11px;
+      font-weight: 900;
+      padding: 2px 8px;
+      border-radius: 999px;
+      margin-left: 4px;
+      vertical-align: middle;
+    }
+
+    .modal-buttons {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 4px;
+    }
+
+    .title-sub-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+    }
+
+    #install-modal {
+      justify-content: center;
+      background: rgba(28, 18, 10, 0.5);
+      backdrop-filter: blur(3px);
+      z-index: 30;
+    }
+
+    .install-steps {
+      text-align: left;
+      background: #fff;
+      border: 2.5px solid #d5b88c;
+      border-radius: 14px;
+      padding: 12px 14px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--wood-dark);
+      line-height: 1.6;
+    }
+
+    .install-steps strong {
+      color: #c85a17;
+    }
+
+    .install-steps p {
+      margin: 0 0 8px;
+    }
+
+    .install-steps p:last-child {
+      margin-bottom: 0;
+    }
+
+    @media (max-height: 620px) {
+      .title-sign { padding: 12px 18px 10px; }
+      .btn { padding: 12px 18px; font-size: 18px; }
+      .modal-card { padding: 16px; gap: 10px; }
+    }
+  </style>
+</head>
+<body>
+  <main id="game-root" aria-label="がんばれ！　たつお！ ゲーム画面">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- HUD shown during countdown and running -->
+    <header id="hud" aria-live="polite">
+      <div id="yaruki-box" class="hud-panel yaruki-box">
+        <div class="yaruki-header">
+          <span class="yaruki-label">たつおの やる気</span>
+          <span id="yaruki-text" class="yaruki-count">5 / 5</span>
+        </div>
+        <div id="yaruki-flames" class="yaruki-flames" aria-label="残りやる気"></div>
+      </div>
+
+      <div class="hud-panel score-box">
+        <div id="distance-text" class="score-main">0 m</div>
+        <div id="jumps-text" class="score-sub">穴クリア: 0回</div>
+      </div>
+    </header>
+
+    <!-- 5-second countdown overlay -->
+    <div id="countdown-overlay" aria-live="assertive">
+      <div id="countdown-caption" class="countdown-caption">よーい…</div>
+      <div id="countdown-number" class="countdown-number">5</div>
+    </div>
+
+    <!-- Brief tap hint on first run -->
+    <div id="tap-hint">画面をタップしてジャンプ！</div>
+
+    <!-- Title screen -->
+    <section id="title-screen" class="screen-overlay visible" aria-label="タイトル画面">
+      <div class="title-header">
+        <div class="title-sign">
+          <h1 class="game-title">がんばれ！　たつお！</h1>
+          <p class="title-sub">農道ダッシュ＆タップジャンプ！</p>
+        </div>
+        <div id="title-best" class="title-best" style="display:none;">ベスト記録: 0 m</div>
+      </div>
+
+      <div class="title-actions">
+        <button id="btn-start" class="btn btn-start" type="button">スタート</button>
+        <button id="btn-exit" class="btn btn-exit" type="button">終了</button>
+        <div class="title-sub-actions">
+          <button id="btn-sound" class="sound-toggle" type="button">🔊 サウンド: ON</button>
+          <button id="btn-install" class="sound-toggle" type="button" style="display:none;">📲 スマホにインストール</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Game Over screen -->
+    <section id="gameover-screen" class="screen-overlay" aria-label="ゲームオーバー画面">
+      <div class="modal-card">
+        <h2 class="modal-title">ゲームオーバー</h2>
+        <p id="gameover-quote" class="modal-quote">「やる気が ゼロに なっちゃったよ〜…」</p>
+        <div class="result-grid">
+          <div class="result-item">
+            <div class="result-label">走った距離</div>
+            <div id="final-distance" class="result-value">0 m</div>
+          </div>
+          <div class="result-item">
+            <div class="result-label">とびこえた穴</div>
+            <div id="final-jumps" class="result-value">0 回</div>
+          </div>
+        </div>
+        <div id="final-best" class="result-label">ベスト記録: 0 m</div>
+        <div class="modal-buttons">
+          <button id="btn-retry" class="btn btn-start" type="button">もういちど走る！</button>
+          <button id="btn-to-title" class="btn btn-exit" type="button">タイトルへ</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Exit screen -->
+    <section id="exit-screen" class="screen-overlay" aria-label="終了画面">
+      <div class="modal-card">
+        <h2 class="modal-title sunset">おつかれさまでした！</h2>
+        <p class="modal-quote">「また農道で いっしょに走ろうね！」<br>— たつお より</p>
+        <div class="modal-buttons">
+          <button id="btn-return-title" class="btn btn-start" type="button">タイトルにもどる</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- PWA Install Guide Modal -->
+    <section id="install-modal" class="screen-overlay" aria-label="スマホへのインストール案内">
+      <div class="modal-card">
+        <h2 class="modal-title sunset">スマホにインストール</h2>
+        <div class="install-steps">
+          <p><strong>iPhone（Safari）</strong><br>画面下の <strong>共有ボタン</strong> → <strong>「ホーム画面に追加」</strong> → <strong>「追加」</strong> をタップ</p>
+          <p><strong>Android（Chrome）</strong><br>ブラウザ右上のメニュー（⋮）→ <strong>「アプリをインストール」</strong>（または「ホーム画面に追加」）をタップ</p>
+        </div>
+        <div class="modal-buttons">
+          <button id="btn-install-close" class="btn btn-start" type="button">とじる</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (() => {
+      "use strict";
+
+      // ============================================================
+      // Canvas & DOM References
+      // ============================================================
+      const rootEl = document.getElementById("game-root");
+      const canvas = document.getElementById("game-canvas");
+      const ctx = canvas.getContext("2d");
+
+      const hudEl = document.getElementById("hud");
+      const yarukiBoxEl = document.getElementById("yaruki-box");
+      const yarukiFlamesEl = document.getElementById("yaruki-flames");
+      const yarukiTextEl = document.getElementById("yaruki-text");
+      const distanceTextEl = document.getElementById("distance-text");
+      const jumpsTextEl = document.getElementById("jumps-text");
+
+      const countdownOverlayEl = document.getElementById("countdown-overlay");
+      const countdownCaptionEl = document.getElementById("countdown-caption");
+      const countdownNumberEl = document.getElementById("countdown-number");
+      const tapHintEl = document.getElementById("tap-hint");
+
+      const titleScreenEl = document.getElementById("title-screen");
+      const titleBestEl = document.getElementById("title-best");
+      const gameoverScreenEl = document.getElementById("gameover-screen");
+      const gameoverQuoteEl = document.getElementById("gameover-quote");
+      const finalDistanceEl = document.getElementById("final-distance");
+      const finalJumpsEl = document.getElementById("final-jumps");
+      const finalBestEl = document.getElementById("final-best");
+      const exitScreenEl = document.getElementById("exit-screen");
+
+      const btnStart = document.getElementById("btn-start");
+      const btnExit = document.getElementById("btn-exit");
+      const btnSound = document.getElementById("btn-sound");
+      const btnRetry = document.getElementById("btn-retry");
+      const btnToTitle = document.getElementById("btn-to-title");
+      const btnReturnTitle = document.getElementById("btn-return-title");
+
+      // ============================================================
+      // Audio Engine (Web Audio API — zero external assets)
+      // ============================================================
+      let audioCtx = null;
+      let soundEnabled = true;
+
+      function ensureAudio() {
+        if (!soundEnabled) return null;
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) audioCtx = new AC();
+        }
+        if (audioCtx && audioCtx.state === "suspended") {
+          audioCtx.resume().catch(() => {});
+        }
+        return audioCtx;
+      }
+
+      function playTone(freq, endFreq, duration, type = "sine", volume = 0.16, delay = 0) {
+        const ac = ensureAudio();
+        if (!ac) return;
+        const now = ac.currentTime + delay;
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        if (endFreq !== freq) {
+          osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
+        }
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(volume, now + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+        osc.connect(gain);
+        gain.connect(ac.destination);
+        osc.start(now);
+        osc.stop(now + duration + 0.02);
+      }
+
+      const SFX = {
+        click() {
+          playTone(520, 680, 0.08, "triangle", 0.15);
+        },
+        countdown(num) {
+          const freq = 420 + (5 - num) * 45;
+          playTone(freq, freq * 1.03, 0.14, "triangle", 0.18);
+        },
+        go() {
+          playTone(523.25, 523.25, 0.12, "triangle", 0.18, 0);
+          playTone(659.25, 659.25, 0.12, "triangle", 0.18, 0.08);
+          playTone(783.99, 1046.5, 0.26, "triangle", 0.2, 0.16);
+        },
+        jump() {
+          playTone(260, 620, 0.18, "sine", 0.2);
+          playTone(390, 820, 0.14, "triangle", 0.1, 0.03);
+        },
+        clear() {
+          playTone(660, 660, 0.09, "sine", 0.13, 0);
+          playTone(880, 960, 0.15, "sine", 0.15, 0.07);
+        },
+        fall() {
+          playTone(580, 125, 0.55, "sawtooth", 0.12, 0);
+          playTone(130, 55, 0.22, "triangle", 0.22, 0.34);
+        },
+        recover() {
+          playTone(300, 480, 0.14, "triangle", 0.15, 0);
+          playTone(480, 580, 0.14, "triangle", 0.13, 0.12);
+        },
+        gameOver() {
+          playTone(392, 370, 0.26, "triangle", 0.18, 0);
+          playTone(349, 330, 0.26, "triangle", 0.18, 0.26);
+          playTone(311, 293, 0.28, "triangle", 0.18, 0.52);
+          playTone(261.6, 210, 0.58, "sawtooth", 0.11, 0.80);
+        }
+      };
+
+      // ============================================================
+      // Persistent Best Score
+      // ============================================================
+      let bestDistance = 0;
+      try {
+        const saved = localStorage.getItem("ganbare_tatsuo_best_m");
+        if (saved) bestDistance = Math.max(0, parseInt(saved, 10) || 0);
+      } catch (_) {}
+
+      function saveBest(dist) {
+        if (dist > bestDistance) {
+          bestDistance = dist;
+          try {
+            localStorage.setItem("ganbare_tatsuo_best_m", String(bestDistance));
+          } catch (_) {}
+          return true;
+        }
+        return false;
+      }
+
+      // ============================================================
+      // 3D Camera & Projection Math
+      // ============================================================
+      // World axes:
+      //   x: left/right across the farm road (0 = center)
+      //   y: height above ground (0 = road level)
+      //   z: road depth relative to Tatsuo (Tatsuo is ALWAYS at z = 0)
+      //      Camera sits IN FRONT of Tatsuo at z = +CAM_Z looking toward -z.
+      //      Since Tatsuo runs TOWARD the camera (+z), road & holes enter from
+      //      the bottom foreground (+z) and move in the -z direction past Tatsuo!
+      const CAM_Y = 3.25;
+      const CAM_Z = 10.2;
+      const CAM_PITCH = 0.215; // radians tilted downward
+      const COS_P = Math.cos(CAM_PITCH);
+      const SIN_P = Math.sin(CAM_PITCH);
+      const ROAD_HALF_W = 2.25;
+      const VERGE_HALF_W = 2.85;
+      const NEAR_CLIP_CZ = 0.6;
+
+      let viewW = 390;
+      let viewH = 844;
+      let dpr = 1;
+      let focalLen = 780;
+      let horizonY = 220;
+
+      function resizeCanvas() {
+        const rect = rootEl.getBoundingClientRect();
+        viewW = Math.max(320, rect.width);
+        viewH = Math.max(420, rect.height);
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(viewW * dpr);
+        canvas.height = Math.round(viewH * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        // Adaptive focal length so both portrait phones and wide desktop panes frame the road cleanly
+        const minDim = Math.min(viewW, viewH);
+        focalLen = Math.max(viewH * 0.88, minDim * 1.15);
+        horizonY = viewH * 0.5 - focalLen * Math.tan(CAM_PITCH);
+      }
+
+      function project(x, y, z) {
+        const dy = y - CAM_Y;
+        const dz = CAM_Z - z;
+        const cy = dy * COS_P + dz * SIN_P;
+        const cz = -dy * SIN_P + dz * COS_P;
+        if (cz <= NEAR_CLIP_CZ) return null;
+        const scale = focalLen / cz;
+        return {
+          x: viewW * 0.5 + x * scale,
+          y: viewH * 0.5 - cy * scale,
+          scale,
+          cz
+        };
+      }
+
+      // ============================================================
+      // Game State & Constants
+      // ============================================================
+      const MAX_YARUKI = 5;
+      const GRAVITY = 24.5;
+      const JUMP_VEL = 8.45;
+      const BASE_SPEED = 4.55;
+      const MAX_SPEED = 7.4;
+
+      const CLEAR_CALLOUTS = ["ヒョイッ！", "ナイス！", "セーフ！", "お見事！", "軽やか！"];
+      const FALL_CALLOUTS = ["うわぁぁ！", "どぼーん！", "あちゃー！", "おっとっと！", "落とし穴〜！"];
+      const RECOVER_CALLOUTS = ["まだまだー！", "気を取り直して！", "次こそは！", "よし、いくぞ！"];
+      const GAMEOVER_QUOTES = [
+        "「やる気が ゼロに なっちゃったよ〜…」",
+        "「農道の穴、手ごわかったなぁ…」",
+        "「おにぎり食べて またがんばるぞ〜…」"
+      ];
+
+      let state = "TITLE"; // TITLE | COUNTDOWN | RUNNING | FALLING | RECOVERING | GAMEOVER | ENDED
+      let yaruki = MAX_YARUKI;
+      let distanceM = 0;
+      let holesCleared = 0;
+      let worldScroll = 0; // continuous road distance scrolled
+      let currentSpeed = BASE_SPEED;
+      let runTime = 0;
+      let stateTimer = 0;
+      let hasJumpedOnce = false;
+
+      // Countdown state
+      let countdownRemaining = 5;
+      let countdownLastShown = -1;
+      let countdownIsRetry = false;
+      let goBannerTimer = 0;
+
+      // Tatsuo physics & animation state
+      const tatsuo = {
+        y: 0,
+        vy: 0,
+        grounded: true,
+        jumpBuffer: 0,
+        runPhase: 0,
+        hatLift: 0,
+        hatAngle: 0,
+        hatFallX: 0,
+        hatFallY: 0,
+        fallHole: null,
+        expression: "happy", // happy | jump | shocked | tired | wave | sad
+        speech: "",
+        speechTimer: 0
+      };
+
+      // Camera shake
+      let shakeTimer = 0;
+      let shakeIntensity = 0;
+
+      // Entities
+      let holes = [];
+      let nextHoleDist = 6.0;
+      let particles = [];
+      let floatTexts = [];
+      let clouds = [];
+      let props = [];
+      let birds = [];
+
+      // ============================================================
+      // Scenery Initialization (Farm Road Props, Clouds, Dragonflies)
+      // ============================================================
+      function initScenery() {
+        clouds = [
+          { x: 0.14, y: 0.11, s: 1.0, speed: 0.008 },
+          { x: 0.48, y: 0.08, s: 1.25, speed: 0.006 },
+          { x: 0.82, y: 0.13, s: 0.85, speed: 0.01 }
+        ];
+
+        birds = [
+          { x: 0.25, y: 0.17, phase: 0, speed: 0.032 },
+          { x: 0.68, y: 0.14, phase: 2.1, speed: -0.025 }
+        ];
+
+        props = [];
+        // Populate farm road props along z from -72 to +8
+        for (let i = 0; i < 34; i++) {
+          const z = -72 + i * 2.4;
+          spawnPropRow(z, i);
+        }
+      }
+
+      function spawnPropRow(z, indexSeed) {
+        // Left utility pole every ~12 units
+        if (indexSeed % 5 === 0) {
+          props.push({ type: "pole", side: -1, x: -3.25, z });
+        }
+        // Scarecrows occasionally in the rice paddies
+        if (indexSeed % 7 === 2) {
+          const side = indexSeed % 14 === 2 ? 1 : -1;
+          props.push({ type: "scarecrow", side, x: side * (5.2 + (indexSeed % 3) * 0.9), z, sway: indexSeed });
+        }
+        // Small farm shed / red barn or hay bales
+        if (indexSeed % 11 === 4) {
+          const side = indexSeed % 22 === 4 ? -1 : 1;
+          props.push({ type: "barn", side, x: side * 8.6, z });
+        } else if (indexSeed % 6 === 3) {
+          const side = indexSeed % 12 === 3 ? 1 : -1;
+          props.push({ type: "hay", side, x: side * 4.4, z });
+        }
+        // Roadside bushes & wildflowers on both sides
+        const flowerSide = indexSeed % 2 === 0 ? 1 : -1;
+        props.push({
+          type: indexSeed % 3 === 0 ? "bush" : "flowers",
+          side: flowerSide,
+          x: flowerSide * (2.85 + ((indexSeed * 37) % 10) * 0.08),
+          z,
+          colorIdx: indexSeed % 3
+        });
+        // Occasional tree further back in the countryside
+        if (indexSeed % 4 === 1) {
+          const side = indexSeed % 8 === 1 ? -1 : 1;
+          props.push({ type: "tree", side, x: side * (6.2 + (indexSeed % 4) * 1.1), z, size: 0.85 + (indexSeed % 3) * 0.18 });
+        }
+      }
+
+      let propSeedCounter = 34;
+      function updateProps(dzMove) {
+        for (const p of props) {
+          p.z -= dzMove;
+        }
+        // Remove props that drifted past the horizon, and replenish at the foreground
+        let maxZ = -999;
+        for (let i = props.length - 1; i >= 0; i--) {
+          if (props[i].z < -76) {
+            props.splice(i, 1);
+          } else if (props[i].z > maxZ) {
+            maxZ = props[i].z;
+          }
+        }
+        while (maxZ < 8.5) {
+          maxZ += 2.4;
+          spawnPropRow(maxZ, propSeedCounter++);
+        }
+      }
+
+      // ============================================================
+      // HUD Helpers
+      // ============================================================
+      const FLAME_SVG = `
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+          <path d="M12.3 2.2c.6 3.1-1.9 4.7-1.9 7.2 0 1.3.9 2.2 2 2.2 1.4 0 2.3-1.4 2.1-3.3 2.8 1.8 4.4 4.7 4.4 7.5 0 3.7-3.1 6.4-6.9 6.4-3.9 0-6.9-2.8-6.9-6.6 0-3.7 2.4-6.6 5.4-9.8.7-.8 1.3-2 1.8-3.6z" fill="currentColor"/>
+        </svg>
+      `;
+
+      function renderYarukiHud(lostIndex = -1) {
+        yarukiTextEl.textContent = `${yaruki} / ${MAX_YARUKI}`;
+        yarukiFlamesEl.innerHTML = "";
+        for (let i = 0; i < MAX_YARUKI; i++) {
+          const pip = document.createElement("div");
+          const active = i < yaruki;
+          pip.className = "flame-pip " + (active ? "active" : "empty");
+          if (i === lostIndex) pip.classList.add("losing");
+          pip.style.color = active ? "#e84a1b" : "#9c9388";
+          pip.innerHTML = FLAME_SVG;
+          yarukiFlamesEl.appendChild(pip);
+        }
+      }
+
+      function updateScoreHud() {
+        distanceTextEl.textContent = `${Math.floor(distanceM)} m`;
+        jumpsTextEl.textContent = `穴クリア: ${holesCleared}回`;
+      }
+
+      function updateBestBadges() {
+        if (bestDistance > 0) {
+          titleBestEl.style.display = "inline-block";
+          titleBestEl.textContent = `ベスト記録: ${bestDistance} m`;
+        } else {
+          titleBestEl.style.display = "none";
+        }
+      }
+
+      function setOverlayState() {
+        titleScreenEl.classList.toggle("visible", state === "TITLE");
+        gameoverScreenEl.classList.toggle("visible", state === "GAMEOVER");
+        exitScreenEl.classList.toggle("visible", state === "ENDED");
+        hudEl.classList.toggle("visible", state === "COUNTDOWN" || state === "RUNNING" || state === "FALLING" || state === "RECOVERING");
+        countdownOverlayEl.classList.toggle("visible", state === "COUNTDOWN" || goBannerTimer > 0);
+        tapHintEl.classList.toggle("visible", state === "RUNNING" && !hasJumpedOnce);
+      }
+
+      // ============================================================
+      // Game Flow Transitions
+      // ============================================================
+      function resetTatsuoPose() {
+        tatsuo.y = 0;
+        tatsuo.vy = 0;
+        tatsuo.grounded = true;
+        tatsuo.jumpBuffer = 0;
+        tatsuo.hatLift = 0;
+        tatsuo.hatAngle = 0;
+        tatsuo.fallHole = null;
+      }
+
+      function startNewGame() {
+        SFX.click();
+        yaruki = MAX_YARUKI;
+        distanceM = 0;
+        holesCleared = 0;
+        currentSpeed = BASE_SPEED;
+        holes = [];
+        particles = [];
+        floatTexts = [];
+        hasJumpedOnce = false;
+        resetTatsuoPose();
+        renderYarukiHud();
+        updateScoreHud();
+        beginCountdown(false);
+      }
+
+      function beginCountdown(isRetry) {
+        state = "COUNTDOWN";
+        countdownIsRetry = isRetry;
+        countdownRemaining = 5.0;
+        countdownLastShown = -1;
+        goBannerTimer = 0;
+        holes = [];
+        nextHoleDist = 4.6;
+        resetTatsuoPose();
+        tatsuo.expression = yaruki <= 1 ? "tired" : "happy";
+        countdownCaptionEl.textContent = isRetry
+          ? (yaruki === 1 ? "あと1回！ きをとりなおして！" : "きをとりなおして！")
+          : "よーい…";
+        countdownNumberEl.classList.remove("go");
+        setOverlayState();
+      }
+
+      function triggerFall(hole) {
+        state = "FALLING";
+        stateTimer = 0;
+        tatsuo.fallHole = hole;
+        tatsuo.grounded = false;
+        tatsuo.vy = -1.5;
+        tatsuo.expression = "shocked";
+        tatsuo.hatLift = 0.45;
+        tatsuo.hatFallX = 0;
+        tatsuo.hatFallY = 0;
+
+        const callout = FALL_CALLOUTS[Math.floor(Math.random() * FALL_CALLOUTS.length)];
+        tatsuo.speech = callout;
+        tatsuo.speechTimer = 1.25;
+
+        const prevYaruki = yaruki;
+        yaruki = Math.max(0, yaruki - 1);
+        renderYarukiHud(prevYaruki - 1);
+
+        yarukiBoxEl.classList.remove("shake");
+        void yarukiBoxEl.offsetWidth;
+        yarukiBoxEl.classList.add("shake");
+
+        shakeTimer = 0.4;
+        shakeIntensity = 9;
+        SFX.fall();
+
+        // Dirt explosion particles
+        for (let i = 0; i < 16; i++) {
+          const angle = Math.random() * Math.PI * 2;
+          const spd = 1.2 + Math.random() * 2.4;
+          particles.push({
+            x: (Math.random() - 0.5) * 0.9,
+            y: 0.15,
+            z: hole.z,
+            vx: Math.cos(angle) * spd,
+            vy: 2.8 + Math.random() * 3.4,
+            vz: (Math.random() - 0.5) * 1.2,
+            size: 4 + Math.random() * 6,
+            color: i % 3 === 0 ? "#8a5a32" : "#5e3b1e",
+            life: 0.65 + Math.random() * 0.3,
+            maxLife: 0.95
+          });
+        }
+
+        // Floating -1 やる気
+        floatTexts.push({
+          text: "やる気 -1 ...",
+          x: viewW * 0.5,
+          y: viewH * 0.44,
+          vy: -42,
+          color: "#ff3b30",
+          stroke: "#ffffff",
+          life: 1.25,
+          maxLife: 1.25,
+          size: 24
+        });
+
+        setOverlayState();
+      }
+
+      function triggerGameOver() {
+        state = "GAMEOVER";
+        tatsuo.expression = "sad";
+        const distInt = Math.floor(distanceM);
+        const isNew = saveBest(distInt);
+        updateBestBadges();
+
+        gameoverQuoteEl.textContent = GAMEOVER_QUOTES[holesCleared % GAMEOVER_QUOTES.length];
+        finalDistanceEl.textContent = `${distInt} m`;
+        finalJumpsEl.textContent = `${holesCleared} 回`;
+        finalBestEl.innerHTML = `ベスト記録: ${bestDistance} m` + (isNew && distInt > 0 ? `<span class="new-record-badge">NEW!</span>` : "");
+
+        SFX.gameOver();
+        setOverlayState();
+      }
+
+      function returnToTitle() {
+        SFX.click();
+        state = "TITLE";
+        goBannerTimer = 0;
+        holes = [];
+        particles = [];
+        floatTexts = [];
+        resetTatsuoPose();
+        tatsuo.expression = "wave";
+        tatsuo.speech = "";
+        updateBestBadges();
+        setOverlayState();
+      }
+
+      function exitGame() {
+        SFX.click();
+        state = "ENDED";
+        goBannerTimer = 0;
+        holes = [];
+        resetTatsuoPose();
+        tatsuo.expression = "wave";
+        setOverlayState();
+        // Safe attempt to close if launched as a popup/standalone window
+        try {
+          if (window.opener) window.close();
+        } catch (_) {}
+      }
+
+      // ============================================================
+      // Input Handling (Pure Tap Anywhere During Gameplay)
+      // ============================================================
+      function requestJump() {
+        if (state !== "RUNNING") return;
+        hasJumpedOnce = true;
+        tapHintEl.classList.remove("visible");
+        if (tatsuo.grounded) {
+          executeJump();
+        } else {
+          // Generous jump buffer so rapid taps right before landing feel crisp
+          tatsuo.jumpBuffer = 0.14;
+        }
+      }
+
+      function executeJump() {
+        tatsuo.grounded = false;
+        tatsuo.vy = JUMP_VEL;
+        tatsuo.jumpBuffer = 0;
+        tatsuo.expression = "jump";
+        tatsuo.hatLift = 0.24;
+        SFX.jump();
+
+        // Dust puff beneath sneakers
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2;
+          particles.push({
+            x: Math.cos(a) * 0.45,
+            y: 0.08,
+            z: 0.05,
+            vx: Math.cos(a) * 1.4,
+            vy: 0.9 + Math.random() * 0.8,
+            vz: -0.4,
+            size: 5 + Math.random() * 4,
+            color: "rgba(245, 232, 200, 0.9)",
+            life: 0.35 + Math.random() * 0.15,
+            maxLife: 0.5
+          });
+        }
+      }
+
+      canvas.addEventListener("pointerdown", (e) => {
+        if (state === "RUNNING") {
+          e.preventDefault();
+          ensureAudio();
+          requestJump();
+        }
+      });
+
+      window.addEventListener("keydown", (e) => {
+        if (e.code === "Space" || e.code === "ArrowUp") {
+          if (state === "RUNNING") {
+            e.preventDefault();
+            ensureAudio();
+            requestJump();
+          }
+        }
+      });
+
+      btnStart.addEventListener("click", () => {
+        ensureAudio();
+        startNewGame();
+      });
+
+      btnExit.addEventListener("click", () => {
+        ensureAudio();
+        exitGame();
+      });
+
+      btnRetry.addEventListener("click", () => {
+        ensureAudio();
+        startNewGame();
+      });
+
+      btnToTitle.addEventListener("click", () => {
+        ensureAudio();
+        returnToTitle();
+      });
+
+      btnReturnTitle.addEventListener("click", () => {
+        ensureAudio();
+        returnToTitle();
+      });
+
+      btnSound.addEventListener("click", () => {
+        soundEnabled = !soundEnabled;
+        btnSound.textContent = soundEnabled ? "🔊 サウンド: ON" : "🔇 サウンド: OFF";
+        if (soundEnabled) {
+          ensureAudio();
+          SFX.click();
+        }
+      });
+
+      // ============================================================
+      // Hole Spawning
+      // ============================================================
+      function spawnHole() {
+        // Hole spawns just ahead of visible foreground edge so it glides smoothly up the road
+        const isWide = holesCleared >= 3 && Math.random() < 0.28;
+        const halfLen = isWide ? 0.82 : 0.66;
+        const halfW = isWide ? 1.55 : 1.32;
+        holes.push({
+          z: 7.4,
+          halfLen,
+          halfW,
+          cleared: false,
+          hasFrog: Math.random() < 0.24,
+          frogPhase: Math.random() * Math.PI * 2
+        });
+
+        // Guarantee fair landing + reaction spacing based on current speed
+        const jumpAirTime = (2 * JUMP_VEL) / GRAVITY; // ~0.69s
+        const minGap = currentSpeed * (jumpAirTime + 0.72);
+        const extraGap = (1.8 + Math.random() * 4.4) * (currentSpeed / BASE_SPEED);
+        nextHoleDist = minGap + extraGap;
+      }
+
+      // ============================================================
+      // Update Loop
+      // ============================================================
+      function update(dt) {
+        runTime += dt;
+
+        // Ambient clouds & birds
+        for (const c of clouds) {
+          c.x += c.speed * dt;
+          if (c.x > 1.2) c.x = -0.2;
+        }
+        for (const b of birds) {
+          b.x += b.speed * dt;
+          b.phase += dt * 7.5;
+          if (b.x > 1.15) b.x = -0.15;
+          if (b.x < -0.15) b.x = 1.15;
+        }
+
+        if (shakeTimer > 0) {
+          shakeTimer = Math.max(0, shakeTimer - dt);
+        }
+        if (tatsuo.speechTimer > 0) {
+          tatsuo.speechTimer = Math.max(0, tatsuo.speechTimer - dt);
+          if (tatsuo.speechTimer === 0) tatsuo.speech = "";
+        }
+        if (goBannerTimer > 0) {
+          goBannerTimer = Math.max(0, goBannerTimer - dt);
+          if (goBannerTimer === 0 && state !== "COUNTDOWN") {
+            countdownOverlayEl.classList.remove("visible");
+          }
+        }
+
+        // Update particles
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.z += p.vz * dt;
+          p.vy -= 12 * dt;
+          p.life -= dt;
+          if (p.life <= 0) particles.splice(i, 1);
+        }
+
+        // Update floating callout texts
+        for (let i = floatTexts.length - 1; i >= 0; i--) {
+          const f = floatTexts[i];
+          f.y += f.vy * dt;
+          f.life -= dt;
+          if (f.life <= 0) floatTexts.splice(i, 1);
+        }
+
+        // State-specific updates
+        if (state === "TITLE" || state === "ENDED") {
+          const gentleSpeed = state === "TITLE" ? 1.5 : 0.45;
+          worldScroll += gentleSpeed * dt;
+          updateProps(gentleSpeed * dt);
+          tatsuo.runPhase += dt * (state === "TITLE" ? 4.2 : 2.2);
+          return;
+        }
+
+        if (state === "COUNTDOWN") {
+          tatsuo.runPhase += dt * 6.5; // energetic warm-up bounce in place
+          countdownRemaining -= dt;
+          const displayNum = Math.ceil(countdownRemaining);
+          if (displayNum >= 1 && displayNum !== countdownLastShown) {
+            countdownLastShown = displayNum;
+            countdownNumberEl.textContent = String(displayNum);
+            countdownNumberEl.classList.remove("go", "pop");
+            void countdownNumberEl.offsetWidth;
+            countdownNumberEl.classList.add("pop");
+            SFX.countdown(displayNum);
+          }
+          if (countdownRemaining <= 0) {
+            state = "RUNNING";
+            goBannerTimer = 0.55;
+            countdownCaptionEl.textContent = "がんばれ たつお！";
+            countdownNumberEl.textContent = "スタート！";
+            countdownNumberEl.classList.add("go");
+            countdownNumberEl.classList.remove("pop");
+            void countdownNumberEl.offsetWidth;
+            countdownNumberEl.classList.add("pop");
+            tatsuo.speech = countdownIsRetry ? "いくぞー！" : "しゅっぱーつ！";
+            tatsuo.speechTimer = 0.9;
+            SFX.go();
+            setOverlayState();
+          }
+          return;
+        }
+
+        if (state === "RUNNING") {
+          // Smooth speed progression
+          currentSpeed = Math.min(MAX_SPEED, BASE_SPEED + distanceM * 0.011);
+          const dz = currentSpeed * dt;
+          worldScroll += dz;
+          distanceM += dz * 1.45;
+          updateScoreHud();
+          updateProps(dz);
+
+          // Running animation cycle
+          tatsuo.runPhase += dt * (currentSpeed * 2.55);
+
+          // Subtle running dust puffs
+          if (tatsuo.grounded && Math.random() < dt * 7) {
+            particles.push({
+              x: (Math.random() - 0.5) * 0.55,
+              y: 0.05,
+              z: -0.25,
+              vx: (Math.random() - 0.5) * 0.5,
+              vy: 0.45 + Math.random() * 0.4,
+              vz: -currentSpeed * 0.45,
+              size: 4 + Math.random() * 3,
+              color: "rgba(236, 218, 180, 0.72)",
+              life: 0.35,
+              maxLife: 0.35
+            });
+          }
+
+          // Jump buffer & vertical physics
+          if (tatsuo.jumpBuffer > 0) {
+            tatsuo.jumpBuffer = Math.max(0, tatsuo.jumpBuffer - dt);
+          }
+          if (!tatsuo.grounded) {
+            tatsuo.y += tatsuo.vy * dt;
+            tatsuo.vy -= GRAVITY * dt;
+            tatsuo.hatLift = Math.max(0, Math.min(0.32, tatsuo.vy * 0.032 + 0.08));
+            if (tatsuo.y <= 0) {
+              tatsuo.y = 0;
+              tatsuo.vy = 0;
+              tatsuo.grounded = true;
+              tatsuo.hatLift = 0;
+              tatsuo.expression = yaruki <= 1 ? "tired" : "happy";
+              if (tatsuo.jumpBuffer > 0) {
+                executeJump();
+              }
+            }
+          } else {
+            tatsuo.hatLift *= Math.pow(0.01, dt);
+          }
+
+          // Spawn holes
+          nextHoleDist -= dz;
+          if (nextHoleDist <= 0) {
+            spawnHole();
+          }
+
+          // Move holes & check collisions
+          for (let i = holes.length - 1; i >= 0; i--) {
+            const h = holes[i];
+            h.z -= dz;
+            h.frogPhase += dt * 4.5;
+
+            // Core danger zone check
+            const dangerHalf = h.halfLen * 0.68;
+            if (!h.cleared && Math.abs(h.z) < dangerHalf) {
+              if (tatsuo.y < 0.24) {
+                triggerFall(h);
+                return;
+              }
+            }
+
+            // Cleared hole!
+            if (!h.cleared && h.z < -dangerHalf) {
+              h.cleared = true;
+              holesCleared += 1;
+              updateScoreHud();
+              SFX.clear();
+              const msg = CLEAR_CALLOUTS[holesCleared % CLEAR_CALLOUTS.length];
+              floatTexts.push({
+                text: msg,
+                x: viewW * 0.5 + (Math.random() - 0.5) * 40,
+                y: viewH * 0.41,
+                vy: -48,
+                color: "#ffe44d",
+                stroke: "#5a2b0c",
+                life: 0.85,
+                maxLife: 0.85,
+                size: 22
+              });
+            }
+
+            if (h.z < -60) {
+              holes.splice(i, 1);
+            }
+          }
+          return;
+        }
+
+        if (state === "FALLING") {
+          stateTimer += dt;
+          if (tatsuo.fallHole) {
+            tatsuo.fallHole.z += (0 - tatsuo.fallHole.z) * Math.min(1, dt * 14);
+          }
+          // Sink comically into the hole
+          if (tatsuo.y > -1.35) {
+            tatsuo.vy -= 18 * dt;
+            tatsuo.y = Math.max(-1.35, tatsuo.y + tatsuo.vy * dt);
+          }
+          // Hat hangs in the air briefly then flutters down to the hole rim
+          if (stateTimer > 0.28) {
+            tatsuo.hatFallY = Math.min(0.65, tatsuo.hatFallY + dt * 1.15);
+            tatsuo.hatFallX = Math.sin(stateTimer * 7) * 0.25 + 0.45;
+            tatsuo.hatAngle = Math.sin(stateTimer * 8) * 0.35;
+          }
+          tatsuo.runPhase += dt * 16; // legs kicking in the air!
+
+          if (stateTimer >= 1.45) {
+            if (yaruki <= 0) {
+              triggerGameOver();
+            } else {
+              state = "RECOVERING";
+              stateTimer = 0;
+              tatsuo.expression = yaruki <= 1 ? "tired" : "happy";
+              tatsuo.speech = RECOVER_CALLOUTS[(MAX_YARUKI - yaruki) % RECOVER_CALLOUTS.length];
+              tatsuo.speechTimer = 1.05;
+              SFX.recover();
+            }
+          }
+          return;
+        }
+
+        if (state === "RECOVERING") {
+          stateTimer += dt;
+          // Hop cleanly out of the hole back onto solid road
+          const p = Math.min(1, stateTimer / 0.55);
+          tatsuo.y = -1.35 * (1 - p) + Math.sin(p * Math.PI) * 0.75;
+          if (stateTimer >= 0.9) {
+            beginCountdown(true);
+          }
+        }
+      }
+
+      // ============================================================
+      // 3D Countryside Rendering
+      // ============================================================
+      function drawSkyAndMountains() {
+        const isSunset = state === "ENDED";
+        const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY + 24);
+        if (isSunset) {
+          skyGrad.addColorStop(0, "#4c5c9e");
+          skyGrad.addColorStop(0.55, "#e88a67");
+          skyGrad.addColorStop(1, "#ffd584");
+        } else {
+          skyGrad.addColorStop(0, "#3a9be8");
+          skyGrad.addColorStop(0.62, "#83ccf8");
+          skyGrad.addColorStop(1, "#dff6ff");
+        }
+        ctx.fillStyle = skyGrad;
+        ctx.fillRect(0, 0, viewW, horizonY + 24);
+
+        // Warm Sun with subtle rotating rays
+        const sunX = viewW * 0.82;
+        const sunY = isSunset ? horizonY - 12 : Math.max(46, horizonY * 0.38);
+        const sunR = Math.min(viewW, viewH) * 0.068;
+
+        ctx.save();
+        ctx.translate(sunX, sunY);
+        const glow = ctx.createRadialGradient(0, 0, sunR * 0.4, 0, 0, sunR * 2.5);
+        glow.addColorStop(0, isSunset ? "rgba(255, 190, 90, 0.75)" : "rgba(255, 248, 175, 0.85)");
+        glow.addColorStop(1, "rgba(255, 248, 175, 0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, 0, sunR * 2.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.rotate(runTime * 0.14);
+        ctx.strokeStyle = isSunset ? "rgba(255, 210, 120, 0.45)" : "rgba(255, 248, 185, 0.55)";
+        ctx.lineWidth = 3;
+        for (let i = 0; i < 10; i++) {
+          const a = (i / 10) * Math.PI * 2;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * (sunR * 1.15), Math.sin(a) * (sunR * 1.15));
+          ctx.lineTo(Math.cos(a) * (sunR * 1.6), Math.sin(a) * (sunR * 1.6));
+          ctx.stroke();
+        }
+        ctx.fillStyle = isSunset ? "#ffb84d" : "#fff282";
+        ctx.beginPath();
+        ctx.arc(0, 0, sunR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // Fluffy Clouds
+        for (const c of clouds) {
+          const cx = c.x * viewW;
+          const cy = Math.max(24, c.y * viewH);
+          const s = c.s * Math.min(viewW, 480) * 0.062;
+          ctx.fillStyle = isSunset ? "rgba(255, 232, 208, 0.85)" : "rgba(255, 255, 255, 0.94)";
+          const puffs = [
+            [cx, cy, s],
+            [cx - s * 0.9, cy + s * 0.25, s * 0.72],
+            [cx + s * 0.95, cy + s * 0.2, s * 0.78]
+          ];
+          for (const [px, py, pr] of puffs) {
+            ctx.beginPath();
+            ctx.arc(px, py, pr, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.beginPath();
+          ctx.roundRect(cx - s * 1.35, cy + s * 0.2, s * 2.75, s * 0.75, s * 0.38);
+          ctx.fill();
+        }
+
+        // Distant birds
+        ctx.strokeStyle = isSunset ? "#5f3c2d" : "#3a5a78";
+        ctx.lineWidth = 1.8;
+        for (const b of birds) {
+          const bx = b.x * viewW;
+          const by = Math.min(horizonY - 22, b.y * viewH);
+          const flap = Math.sin(b.phase) * 4;
+          ctx.beginPath();
+          ctx.moveTo(bx - 7, by + flap);
+          ctx.quadraticCurveTo(bx - 3, by - 4, bx, by);
+          ctx.quadraticCurveTo(bx + 3, by - 4, bx + 7, by + flap);
+          ctx.stroke();
+        }
+
+        // Far Japanese countryside mountains (里山)
+        const mH = Math.max(42, viewH * 0.095);
+        ctx.fillStyle = isSunset ? "#8b6d85" : "#6ca5c2";
+        ctx.beginPath();
+        ctx.moveTo(0, horizonY + 8);
+        ctx.quadraticCurveTo(viewW * 0.14, horizonY - mH * 1.05, viewW * 0.30, horizonY - mH * 0.25);
+        ctx.quadraticCurveTo(viewW * 0.48, horizonY - mH * 1.25, viewW * 0.68, horizonY - mH * 0.35);
+        ctx.quadraticCurveTo(viewW * 0.85, horizonY - mH * 1.1, viewW, horizonY - mH * 0.2);
+        ctx.lineTo(viewW, horizonY + 8);
+        ctx.closePath();
+        ctx.fill();
+
+        // Closer green rolling hills
+        ctx.fillStyle = isSunset ? "#6a6e4c" : "#6ab05a";
+        ctx.beginPath();
+        ctx.moveTo(0, horizonY + 8);
+        ctx.quadraticCurveTo(viewW * 0.2, horizonY - mH * 0.55, viewW * 0.42, horizonY - mH * 0.08);
+        ctx.quadraticCurveTo(viewW * 0.62, horizonY - mH * 0.62, viewW * 0.84, horizonY - mH * 0.12);
+        ctx.quadraticCurveTo(viewW * 0.94, horizonY - mH * 0.36, viewW, horizonY - mH * 0.08);
+        ctx.lineTo(viewW, horizonY + 8);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      function drawGroundAndFarmRoad() {
+        const isSunset = state === "ENDED";
+
+        // Base rice-paddy green ground below horizon
+        const fieldGrad = ctx.createLinearGradient(0, horizonY, 0, viewH);
+        if (isSunset) {
+          fieldGrad.addColorStop(0, "#7f8c3d");
+          fieldGrad.addColorStop(1, "#5c7029");
+        } else {
+          fieldGrad.addColorStop(0, "#8ad154");
+          fieldGrad.addColorStop(0.5, "#67b841");
+          fieldGrad.addColorStop(1, "#4e9e32");
+        }
+        ctx.fillStyle = fieldGrad;
+        ctx.fillRect(0, horizonY, viewW, viewH - horizonY);
+
+        // Striped 3D rice-paddy plots & road segments from far to near
+        const segLen = 2.0;
+        const offset = ((worldScroll % segLen) + segLen) % segLen;
+        const startZ = -74 - offset;
+        const endZ = 9.0;
+
+        for (let z = startZ; z < endZ; z += segLen) {
+          const z0 = z;
+          const z1 = Math.min(z + segLen, endZ);
+          if (z1 <= z0) continue;
+          const p0L = project(-36, 0, z0);
+          const p1L = project(-36, 0, z1);
+          const p0R = project(36, 0, z0);
+          const p1R = project(36, 0, z1);
+          if (!p0L || !p1L || !p0R || !p1R) continue;
+
+          const bandIdx = Math.round((z + worldScroll + 500) / segLen);
+
+          // Alternating lush rice-field shades + irrigation levees (あぜ道)
+          if (bandIdx % 2 === 0) {
+            ctx.fillStyle = isSunset ? "rgba(180, 145, 55, 0.22)" : "rgba(170, 232, 95, 0.28)";
+            ctx.beginPath();
+            ctx.moveTo(p0L.x, p0L.y);
+            ctx.lineTo(p0R.x, p0R.y);
+            ctx.lineTo(p1R.x, p1R.y);
+            ctx.lineTo(p1L.x, p1L.y);
+            ctx.closePath();
+            ctx.fill();
+          }
+
+          // Subtle horizontal paddy divider line every 4 bands
+          if (bandIdx % 4 === 0) {
+            ctx.strokeStyle = isSunset ? "rgba(85, 90, 35, 0.45)" : "rgba(72, 130, 42, 0.42)";
+            ctx.lineWidth = Math.max(1, p1L.scale * 0.045);
+            ctx.beginPath();
+            ctx.moveTo(p0L.x, p0L.y);
+            ctx.lineTo(p0R.x, p0R.y);
+            ctx.stroke();
+          }
+
+          // Grassy road shoulders (verges)
+          const v0L = project(-VERGE_HALF_W, 0, z0);
+          const v0R = project(VERGE_HALF_W, 0, z0);
+          const v1L = project(-VERGE_HALF_W, 0, z1);
+          const v1R = project(VERGE_HALF_W, 0, z1);
+          if (v0L && v0R && v1L && v1R) {
+            ctx.fillStyle = bandIdx % 2 === 0 ? "#4d9d36" : "#448f2f";
+            ctx.beginPath();
+            ctx.moveTo(v0L.x, v0L.y);
+            ctx.lineTo(v0R.x, v0R.y);
+            ctx.lineTo(v1R.x, v1R.y);
+            ctx.lineTo(v1L.x, v1L.y);
+            ctx.closePath();
+            ctx.fill();
+          }
+
+          // Main packed-dirt farm road (農道)
+          const r0L = project(-ROAD_HALF_W, 0, z0);
+          const r0R = project(ROAD_HALF_W, 0, z0);
+          const r1L = project(-ROAD_HALF_W, 0, z1);
+          const r1R = project(ROAD_HALF_W, 0, z1);
+          if (r0L && r0R && r1L && r1R) {
+            ctx.fillStyle = isSunset
+              ? (bandIdx % 2 === 0 ? "#c89560" : "#be8b56")
+              : (bandIdx % 2 === 0 ? "#dfc08c" : "#d6b47e");
+            ctx.beginPath();
+            ctx.moveTo(r0L.x, r0L.y);
+            ctx.lineTo(r0R.x, r0R.y);
+            ctx.lineTo(r1R.x, r1R.y);
+            ctx.lineTo(r1L.x, r1L.y);
+            ctx.closePath();
+            ctx.fill();
+
+            // Left & right tractor tire ruts (わだち)
+            for (const rutX of [-1.05, 1.05]) {
+              const t0L = project(rutX - 0.38, 0, z0);
+              const t0R = project(rutX + 0.38, 0, z0);
+              const t1L = project(rutX - 0.38, 0, z1);
+              const t1R = project(rutX + 0.38, 0, z1);
+              if (t0L && t0R && t1L && t1R) {
+                ctx.fillStyle = isSunset ? "rgba(128, 78, 38, 0.25)" : "rgba(160, 114, 62, 0.28)";
+                ctx.beginPath();
+                ctx.moveTo(t0L.x, t0L.y);
+                ctx.lineTo(t0R.x, t0R.y);
+                ctx.lineTo(t1R.x, t1R.y);
+                ctx.lineTo(t1L.x, t1L.y);
+                ctx.closePath();
+                ctx.fill();
+              }
+            }
+
+            // Grassy center strip of the Japanese farm road
+            const g0L = project(-0.32, 0, z0);
+            const g0R = project(0.32, 0, z0);
+            const g1L = project(-0.32, 0, z1);
+            const g1R = project(0.32, 0, z1);
+            if (g0L && g0R && g1L && g1R) {
+              ctx.fillStyle = bandIdx % 2 === 0 ? "rgba(104, 174, 66, 0.65)" : "rgba(92, 158, 56, 0.62)";
+              ctx.beginPath();
+              ctx.moveTo(g0L.x, g0L.y);
+              ctx.lineTo(g0R.x, g0R.y);
+              ctx.lineTo(g1R.x, g1R.y);
+              ctx.lineTo(g1L.x, g1L.y);
+              ctx.closePath();
+              ctx.fill();
+            }
+
+            // Subtle pebbles for rich ground motion cues
+            const pebSeed = Math.abs(bandIdx * 19 + 7) % 10;
+            const pebX = -1.6 + (pebSeed / 10) * 3.2;
+            const pebP = project(pebX, 0, z0 + segLen * 0.5);
+            if (pebP && pebP.scale > 14) {
+              ctx.fillStyle = "rgba(130, 92, 50, 0.45)";
+              ctx.beginPath();
+              ctx.ellipse(pebP.x, pebP.y, pebP.scale * 0.06, pebP.scale * 0.025, 0, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        }
+      }
+
+      // Draw a single 3D roadside prop
+      function drawProp(prop) {
+        const base = project(prop.x, 0, prop.z);
+        if (!base || base.scale < 5) return;
+        const s = base.scale;
+
+        ctx.save();
+        ctx.translate(base.x, base.y);
+
+        if (prop.type === "pole") {
+          // Wooden Japanese utility pole (電柱)
+          const h = s * 5.2;
+          const w = Math.max(2, s * 0.19);
+          ctx.fillStyle = "#5c4028";
+          ctx.fillRect(-w * 0.5, -h, w, h);
+          // Crossarm
+          ctx.fillStyle = "#47301d";
+          ctx.fillRect(-s * 0.65, -h * 0.88, s * 1.3, Math.max(2, s * 0.11));
+          // White ceramic insulators
+          ctx.fillStyle = "#f2f5f7";
+          for (const ix of [-0.52, -0.24, 0.24, 0.52]) {
+            ctx.beginPath();
+            ctx.arc(ix * s, -h * 0.90, Math.max(1.2, s * 0.055), 0, Math.PI * 2);
+            ctx.fill();
+          }
+        } else if (prop.type === "scarecrow") {
+          // Comical countryside scarecrow (かかし)
+          const sway = Math.sin(runTime * 2.2 + prop.sway) * 0.07;
+          ctx.rotate(sway);
+          ctx.strokeStyle = "#6e4b26";
+          ctx.lineWidth = Math.max(2, s * 0.09);
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(0, -s * 1.85);
+          ctx.moveTo(-s * 0.72, -s * 1.25);
+          ctx.lineTo(s * 0.72, -s * 1.25);
+          ctx.stroke();
+          // Blue jacket
+          ctx.fillStyle = "#3f7cb6";
+          ctx.fillRect(-s * 0.34, -s * 1.32, s * 0.68, s * 0.7);
+          // Head
+          ctx.fillStyle = "#f7dfb6";
+          ctx.beginPath();
+          ctx.arc(0, -s * 1.56, s * 0.23, 0, Math.PI * 2);
+          ctx.fill();
+          // Conical bamboo hat (笠)
+          ctx.fillStyle = "#e2bd64";
+          ctx.beginPath();
+          ctx.moveTo(-s * 0.48, -s * 1.66);
+          ctx.lineTo(0, -s * 2.02);
+          ctx.lineTo(s * 0.48, -s * 1.66);
+          ctx.closePath();
+          ctx.fill();
+        } else if (prop.type === "barn") {
+          // Cozy Japanese countryside farm shed
+          const bw = s * 3.1;
+          const bh = s * 2.1;
+          ctx.fillStyle = "#f3ebd8";
+          ctx.fillRect(-bw * 0.5, -bh, bw, bh);
+          ctx.strokeStyle = "#5c3d24";
+          ctx.lineWidth = Math.max(1.2, s * 0.05);
+          ctx.strokeRect(-bw * 0.5, -bh, bw, bh);
+          // Red sloped roof
+          ctx.fillStyle = "#c94635";
+          ctx.beginPath();
+          ctx.moveTo(-bw * 0.6, -bh);
+          ctx.lineTo(0, -bh * 1.55);
+          ctx.lineTo(bw * 0.6, -bh);
+          ctx.closePath();
+          ctx.fill();
+          // Wooden door
+          ctx.fillStyle = "#8a5a32";
+          ctx.fillRect(-bw * 0.18, -bh * 0.58, bw * 0.36, bh * 0.58);
+        } else if (prop.type === "hay") {
+          // Golden straw bale (わら塚)
+          ctx.fillStyle = "#e3b857";
+          ctx.beginPath();
+          ctx.ellipse(0, -s * 0.42, s * 0.56, s * 0.44, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = "#b0822a";
+          ctx.lineWidth = Math.max(1.2, s * 0.045);
+          ctx.beginPath();
+          ctx.arc(0, -s * 0.42, s * 0.32, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (prop.type === "tree") {
+          const ts = prop.size * s;
+          ctx.fillStyle = "#6e4624";
+          ctx.fillRect(-ts * 0.16, -ts * 1.15, ts * 0.32, ts * 1.15);
+          ctx.fillStyle = "#2f8a36";
+          ctx.beginPath();
+          ctx.arc(0, -ts * 1.65, ts * 0.85, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#48ab47";
+          ctx.beginPath();
+          ctx.arc(-ts * 0.25, -ts * 1.85, ts * 0.55, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (prop.type === "bush") {
+          ctx.fillStyle = "#3a8f34";
+          for (const [bx, by, br] of [[-0.2, -0.22, 0.28], [0.2, -0.20, 0.25], [0, -0.34, 0.30]]) {
+            ctx.beginPath();
+            ctx.arc(bx * s, by * s, br * s, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        } else if (prop.type === "flowers") {
+          const colors = ["#fff46b", "#ffffff", "#ff9ec4"];
+          ctx.fillStyle = "#3c9436";
+          ctx.fillRect(-s * 0.24, -s * 0.16, s * 0.48, s * 0.16);
+          ctx.fillStyle = colors[prop.colorIdx];
+          for (const fx of [-0.18, 0, 0.18]) {
+            ctx.beginPath();
+            ctx.arc(fx * s, -s * 0.22 - Math.abs(fx) * s * 0.2, Math.max(1.5, s * 0.085), 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        ctx.restore();
+      }
+
+      // Draw a 3D hole on the farm road
+      function buildHolePolygon(hole, scaleX, scaleZ) {
+        const pts = [];
+        const steps = 22;
+        for (let i = 0; i < steps; i++) {
+          const a = (i / steps) * Math.PI * 2;
+          const px = Math.cos(a) * hole.halfW * scaleX;
+          const pz = hole.z + Math.sin(a) * hole.halfLen * scaleZ;
+          const p = project(px, 0, pz);
+          if (p) pts.push(p);
+        }
+        return pts;
+      }
+
+      function tracePoly(pts) {
+        if (pts.length < 3) return;
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) {
+          ctx.lineTo(pts[i].x, pts[i].y);
+        }
+        ctx.closePath();
+      }
+
+      function drawHole(hole, frontLipOnly = false) {
+        const center = project(0, 0, hole.z);
+        if (!center || center.scale < 4) return;
+
+        const outerPts = buildHolePolygon(hole, 1.16, 1.18);
+        const innerPts = buildHolePolygon(hole, 1.0, 1.0);
+        const deepPts = buildHolePolygon(hole, 0.86, 0.78);
+        if (outerPts.length < 3 || innerPts.length < 3) return;
+
+        if (!frontLipOnly) {
+          // 1. Cracked dirt rim around the hole
+          tracePoly(outerPts);
+          ctx.fillStyle = "#8c5c34";
+          ctx.fill();
+          ctx.strokeStyle = "#59371b";
+          ctx.lineWidth = Math.max(1.5, center.scale * 0.045);
+          ctx.stroke();
+
+          // 2. Sunlight-catching inner dirt wall (upper interior)
+          tracePoly(innerPts);
+          ctx.fillStyle = "#4d3019";
+          ctx.fill();
+
+          // 3. Deep dark pit center (shifted slightly down/forward in perspective for 3D depth)
+          if (deepPts.length >= 3) {
+            ctx.save();
+            tracePoly(innerPts);
+            ctx.clip();
+            ctx.translate(0, center.scale * 0.14);
+            tracePoly(deepPts);
+            ctx.fillStyle = "#170e07";
+            ctx.fill();
+            ctx.restore();
+          }
+
+          // Cute tiny green frog peeking near the rim before Tatsuo arrives!
+          if (hole.hasFrog && hole.z > 1.2 && center.scale > 18) {
+            const fp = project(hole.halfW * 0.88, 0.05, hole.z - hole.halfLen * 0.35);
+            if (fp) {
+              const fs = fp.scale * 0.16;
+              const hop = Math.abs(Math.sin(hole.frogPhase)) * fs * 0.5;
+              ctx.fillStyle = "#52c43b";
+              ctx.beginPath();
+              ctx.ellipse(fp.x, fp.y - fs * 0.5 - hop, fs, fs * 0.7, 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = "#fff";
+              ctx.beginPath();
+              ctx.arc(fp.x - fs * 0.4, fp.y - fs * 0.9 - hop, fs * 0.32, 0, Math.PI * 2);
+              ctx.arc(fp.x + fs * 0.4, fp.y - fs * 0.9 - hop, fs * 0.32, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = "#1d1d1d";
+              ctx.beginPath();
+              ctx.arc(fp.x - fs * 0.4, fp.y - fs * 0.9 - hop, fs * 0.14, 0, Math.PI * 2);
+              ctx.arc(fp.x + fs * 0.4, fp.y - fs * 0.9 - hop, fs * 0.14, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        } else {
+          // Front lip mask drawn over Tatsuo when he sinks into the hole
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(0, center.y, viewW, viewH - center.y);
+          ctx.clip();
+          // Outer dirt lip in front
+          tracePoly(outerPts);
+          ctx.strokeStyle = "#8c5c34";
+          ctx.lineWidth = Math.max(4, center.scale * 0.24);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // Draw approaching hole cue right at the bottom of the screen
+      function drawForegroundWarning() {
+        if (state !== "RUNNING") return;
+        let approaching = null;
+        for (const h of holes) {
+          if (h.z > 5.0 && h.z < 7.4) {
+            approaching = h;
+            break;
+          }
+        }
+        if (!approaching) return;
+
+        const alpha = Math.min(1, (7.4 - approaching.z) * 1.1) * (0.65 + 0.35 * Math.sin(runTime * 18));
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        const bx = viewW * 0.5;
+        const by = viewH - 36;
+        ctx.fillStyle = "#ff4d2e";
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.roundRect(bx - 56, by - 18, 112, 32, 16);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "900 14px 'Hiragino Maru Gothic ProN', sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("▲ 穴がくる！", bx, by - 1);
+        ctx.restore();
+      }
+
+      // ============================================================
+      // Comical Protagonist: "たつお" (Front-Facing 3D Character)
+      // ============================================================
+      function drawTatsuo() {
+        const groundPt = project(0, 0, 0);
+        const charPt = project(0, tatsuo.y, 0);
+        if (!groundPt || !charPt) return;
+
+        const baseScale = groundPt.scale;
+
+        // 1. Ground shadow (shrinks & softens as Tatsuo jumps higher)
+        if (tatsuo.y >= -0.05) {
+          const shadowFactor = Math.max(0.32, 1 - tatsuo.y * 0.36);
+          ctx.save();
+          ctx.fillStyle = `rgba(52, 34, 16, ${0.34 * shadowFactor})`;
+          ctx.beginPath();
+          ctx.ellipse(
+            groundPt.x,
+            groundPt.y + baseScale * 0.04,
+            baseScale * 0.62 * shadowFactor,
+            baseScale * 0.20 * shadowFactor,
+            0, 0, Math.PI * 2
+          );
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // Clip inside hole when falling/recovering below road level
+        ctx.save();
+        if (tatsuo.y < -0.02 && tatsuo.fallHole) {
+          const holePt = project(0, 0, tatsuo.fallHole.z);
+          if (holePt) {
+            ctx.beginPath();
+            ctx.rect(0, 0, viewW, holePt.y + holePt.scale * 0.24);
+            ctx.clip();
+          }
+        }
+
+        const s = charPt.scale * 0.92;
+        const cx = charPt.x;
+        const cy = charPt.y;
+
+        const isRunning = state === "RUNNING" && tatsuo.grounded;
+        const isJumping = !tatsuo.grounded && state === "RUNNING";
+        const isFalling = state === "FALLING";
+        const isCountdown = state === "COUNTDOWN";
+        const isIdleWave = state === "TITLE" || state === "ENDED";
+        const isGameOver = state === "GAMEOVER";
+
+        const phase = tatsuo.runPhase;
+        const bob = isRunning
+          ? Math.abs(Math.sin(phase)) * s * 0.12
+          : isCountdown
+            ? Math.abs(Math.sin(phase)) * s * 0.09
+            : isIdleWave
+              ? Math.sin(phase) * s * 0.04
+              : 0;
+
+        const bodyTilt = isRunning
+          ? Math.sin(phase) * 0.09
+          : isFalling
+            ? Math.sin(phase * 0.7) * 0.28
+            : isGameOver
+              ? 0.06
+              : 0;
+
+        ctx.translate(cx, cy - bob);
+        ctx.rotate(bodyTilt);
+
+        const outline = "#3b2212";
+        const lw = Math.max(2, s * 0.052);
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+
+        // ---- LEGS & CHUNKY RED SNEAKERS ----
+        const leftSwing = isRunning ? Math.sin(phase) : isFalling ? Math.sin(phase) * 1.2 : 0;
+        const rightSwing = isRunning ? -Math.sin(phase) : isFalling ? -Math.sin(phase) * 1.2 : 0;
+
+        function drawLeg(side, swing) {
+          // side: -1 left, +1 right
+          const hipX = side * s * 0.22;
+          const hipY = -s * 0.56;
+          let footX = side * s * 0.25;
+          let footY = -s * 0.06;
+          let shoeScale = 1.0;
+
+          if (isJumping) {
+            footX = side * s * 0.42;
+            footY = -s * 0.24;
+            shoeScale = 1.08;
+          } else if (isGameOver) {
+            footX = side * s * 0.36;
+            footY = -s * 0.04;
+          } else if (isRunning || isFalling) {
+            // Front-facing 3D stride: knee lifts toward camera!
+            const lift = Math.max(0, swing);
+            footY = -s * 0.06 - lift * s * 0.34;
+            footX = side * s * (0.24 + lift * 0.06);
+            shoeScale = 1.0 + swing * 0.16;
+          }
+
+          // Denim pant leg
+          ctx.strokeStyle = outline;
+          ctx.lineWidth = s * 0.25 + lw * 2;
+          ctx.beginPath();
+          ctx.moveTo(hipX, hipY);
+          ctx.lineTo(footX, footY - s * 0.08);
+          ctx.stroke();
+
+          ctx.strokeStyle = "#2d6cb5";
+          ctx.lineWidth = s * 0.25;
+          ctx.beginPath();
+          ctx.moveTo(hipX, hipY);
+          ctx.lineTo(footX, footY - s * 0.08);
+          ctx.stroke();
+
+          // Chunky red sneaker
+          const sw = s * 0.22 * shoeScale;
+          const sh = s * 0.15 * shoeScale;
+          ctx.fillStyle = "#e63946";
+          ctx.strokeStyle = outline;
+          ctx.lineWidth = lw;
+          ctx.beginPath();
+          ctx.ellipse(footX, footY, sw, sh, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          // White sneaker toe cap / sole flash when lifted toward camera
+          ctx.fillStyle = "#ffffff";
+          ctx.beginPath();
+          ctx.ellipse(footX, footY + sh * 0.35, sw * 0.72, sh * 0.36, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Draw back leg first, then front leg
+        if (leftSwing < rightSwing) {
+          drawLeg(-1, leftSwing);
+          drawLeg(1, rightSwing);
+        } else {
+          drawLeg(1, rightSwing);
+          drawLeg(-1, leftSwing);
+        }
+
+        // ---- TORSO (White Tee + Blue Farm Overalls + White Neck Towel) ----
+        const torsoY = -s * 0.88;
+        // White T-shirt torso
+        ctx.fillStyle = "#ffffff";
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = lw;
+        ctx.beginPath();
+        ctx.roundRect(-s * 0.42, torsoY - s * 0.34, s * 0.84, s * 0.68, s * 0.24);
+        ctx.fill();
+        ctx.stroke();
+
+        // Blue denim overalls bib & shorts
+        ctx.fillStyle = "#3478c6";
+        ctx.beginPath();
+        ctx.roundRect(-s * 0.40, torsoY - s * 0.06, s * 0.80, s * 0.44, s * 0.16);
+        ctx.fill();
+        ctx.stroke();
+
+        // Overalls chest bib
+        ctx.fillRect(-s * 0.25, torsoY - s * 0.26, s * 0.50, s * 0.28);
+        ctx.strokeRect(-s * 0.25, torsoY - s * 0.26, s * 0.50, s * 0.28);
+
+        // Straps & brass buttons
+        ctx.fillStyle = "#3478c6";
+        ctx.fillRect(-s * 0.25, torsoY - s * 0.36, s * 0.10, s * 0.14);
+        ctx.fillRect(s * 0.15, torsoY - s * 0.36, s * 0.10, s * 0.14);
+        ctx.fillStyle = "#ffd147";
+        for (const bx of [-0.20, 0.20]) {
+          ctx.beginPath();
+          ctx.arc(bx * s, torsoY - s * 0.22, s * 0.05, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        // Front pocket
+        ctx.fillStyle = "#2862a8";
+        ctx.beginPath();
+        ctx.roundRect(-s * 0.14, torsoY - s * 0.11, s * 0.28, s * 0.17, s * 0.04);
+        ctx.fill();
+        ctx.stroke();
+
+        // White countryside towel draped around neck (手ぬぐい)
+        const towelFlutter = Math.sin(runTime * 11) * s * 0.05;
+        ctx.fillStyle = "#fff8eb";
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = lw * 0.85;
+        ctx.beginPath();
+        ctx.roundRect(-s * 0.30, torsoY - s * 0.40, s * 0.60, s * 0.14, s * 0.07);
+        ctx.fill();
+        ctx.stroke();
+        // Dangling towel end with blue stripe
+        ctx.beginPath();
+        ctx.moveTo(s * 0.14, torsoY - s * 0.30);
+        ctx.lineTo(s * 0.29 + towelFlutter, torsoY - s * 0.04);
+        ctx.lineTo(s * 0.14 + towelFlutter, torsoY - s * 0.02);
+        ctx.lineTo(s * 0.06, torsoY - s * 0.28);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // ---- ARMS ----
+        function drawArm(side, armSwing) {
+          const shX = side * s * 0.40;
+          const shY = torsoY - s * 0.22;
+          let handX = side * s * 0.58;
+          let handY = torsoY + s * 0.08;
+          let handScale = 1.0;
+
+          if (isJumping) {
+            handX = side * s * 0.68;
+            handY = torsoY - s * 0.64;
+            handScale = 1.1;
+          } else if (isFalling) {
+            handX = side * s * 0.66;
+            handY = torsoY - s * 0.68 + Math.sin(phase * 1.4 + side) * s * 0.12;
+          } else if (isIdleWave && side === 1) {
+            // Cheerfully waving right hand!
+            handX = s * 0.66 + Math.sin(runTime * 7.5) * s * 0.12;
+            handY = torsoY - s * 0.64;
+          } else if (isCountdown) {
+            handX = side * s * 0.54;
+            handY = torsoY - s * 0.14 - Math.abs(Math.sin(phase)) * s * 0.12;
+          } else if (isGameOver) {
+            handX = side * s * 0.48;
+            handY = torsoY + s * 0.26;
+          } else if (isRunning) {
+            handX = side * s * (0.54 + armSwing * 0.06);
+            handY = torsoY + s * 0.02 - armSwing * s * 0.26;
+            handScale = 1.0 + armSwing * 0.18;
+          }
+
+          // Arm stroke
+          ctx.strokeStyle = outline;
+          ctx.lineWidth = s * 0.19 + lw * 2;
+          ctx.beginPath();
+          ctx.moveTo(shX, shY);
+          ctx.lineTo(handX, handY);
+          ctx.stroke();
+
+          ctx.strokeStyle = "#ffcaa0";
+          ctx.lineWidth = s * 0.19;
+          ctx.beginPath();
+          ctx.moveTo(shX, shY);
+          ctx.lineTo(handX, handY);
+          ctx.stroke();
+
+          // Round cartoon hand
+          ctx.fillStyle = "#ffcaa0";
+          ctx.strokeStyle = outline;
+          ctx.lineWidth = lw;
+          ctx.beginPath();
+          ctx.arc(handX, handY, s * 0.13 * handScale, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        drawArm(-1, rightSwing);
+        drawArm(1, leftSwing);
+
+        // ---- BIG EXPRESSIVE COMICAL HEAD ----
+        const headY = torsoY - s * 0.78;
+        const headR = s * 0.46;
+
+        // Ears
+        ctx.fillStyle = "#ffcaa0";
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = lw;
+        for (const side of [-1, 1]) {
+          ctx.beginPath();
+          ctx.arc(side * headR * 0.96, headY + s * 0.03, s * 0.11, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        // Face circle
+        ctx.fillStyle = "#ffd4b0";
+        ctx.beginPath();
+        ctx.arc(0, headY, headR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Funny spiky hair tufts peeking under the straw hat
+        ctx.fillStyle = "#2d1f18";
+        ctx.beginPath();
+        ctx.moveTo(-headR * 0.88, headY - headR * 0.22);
+        ctx.lineTo(-headR * 0.48, headY - headR * 0.62);
+        ctx.lineTo(-headR * 0.12, headY - headR * 0.42);
+        ctx.lineTo(headR * 0.18, headY - headR * 0.66);
+        ctx.lineTo(headR * 0.56, headY - headR * 0.42);
+        ctx.lineTo(headR * 0.88, headY - headR * 0.22);
+        ctx.arc(0, headY, headR * 0.96, -0.22, Math.PI + 0.22, true);
+        ctx.closePath();
+        ctx.fill();
+
+        // Rosy apple cheeks
+        ctx.fillStyle = "rgba(255, 108, 108, 0.48)";
+        ctx.beginPath();
+        ctx.ellipse(-headR * 0.54, headY + headR * 0.22, headR * 0.20, headR * 0.13, 0, 0, Math.PI * 2);
+        ctx.ellipse(headR * 0.54, headY + headR * 0.22, headR * 0.20, headR * 0.13, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Eyes & Eyebrows & Mouth (dynamic comical expressions!)
+        const eyeY = headY + headR * 0.02;
+        const eyeX = headR * 0.34;
+
+        if (tatsuo.expression === "shocked") {
+          // Huge shocked white eyes with tiny pupils!
+          for (const side of [-1, 1]) {
+            ctx.fillStyle = "#ffffff";
+            ctx.strokeStyle = outline;
+            ctx.lineWidth = lw * 0.85;
+            ctx.beginPath();
+            ctx.arc(side * eyeX, eyeY, headR * 0.22, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = "#1a110a";
+            ctx.beginPath();
+            ctx.arc(side * eyeX, eyeY, headR * 0.07, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          // Shocked open mouth
+          ctx.fillStyle = "#a32222";
+          ctx.strokeStyle = outline;
+          ctx.beginPath();
+          ctx.ellipse(0, headY + headR * 0.48, headR * 0.24, headR * 0.26, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        } else if (tatsuo.expression === "sad") {
+          // Swirly/droopy game-over eyes
+          ctx.strokeStyle = outline;
+          ctx.lineWidth = lw;
+          for (const side of [-1, 1]) {
+            ctx.beginPath();
+            ctx.moveTo(side * eyeX - headR * 0.14, eyeY + headR * 0.06);
+            ctx.lineTo(side * eyeX + headR * 0.14, eyeY - headR * 0.06);
+            ctx.stroke();
+          }
+          // Wavy sad mouth
+          ctx.beginPath();
+          ctx.arc(0, headY + headR * 0.62, headR * 0.22, Math.PI * 1.15, Math.PI * 1.85);
+          ctx.stroke();
+        } else {
+          // Cheerful / Jumping / Tired determined cartoon eyes
+          for (const side of [-1, 1]) {
+            ctx.fillStyle = "#ffffff";
+            ctx.strokeStyle = outline;
+            ctx.lineWidth = lw * 0.8;
+            ctx.beginPath();
+            ctx.ellipse(side * eyeX, eyeY, headR * 0.18, headR * 0.21, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = "#23140b";
+            ctx.beginPath();
+            ctx.arc(side * eyeX, eyeY + headR * 0.02, headR * 0.11, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Sparkle highlight
+            ctx.fillStyle = "#ffffff";
+            ctx.beginPath();
+            ctx.arc(side * eyeX - headR * 0.04, eyeY - headR * 0.04, headR * 0.045, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Thick comical eyebrows
+            ctx.strokeStyle = "#2d1f18";
+            ctx.lineWidth = Math.max(2, s * 0.065);
+            const browLift = tatsuo.expression === "jump" ? -headR * 0.08 : 0;
+            ctx.beginPath();
+            ctx.moveTo(side * (eyeX - headR * 0.18), eyeY - headR * 0.28 + browLift);
+            ctx.lineTo(side * (eyeX + headR * 0.18), eyeY - headR * 0.23 + browLift);
+            ctx.stroke();
+          }
+
+          // Mouth
+          ctx.strokeStyle = outline;
+          ctx.lineWidth = lw * 0.9;
+          if (tatsuo.expression === "jump") {
+            ctx.fillStyle = "#d93d3d";
+            ctx.beginPath();
+            ctx.arc(0, headY + headR * 0.36, headR * 0.24, 0, Math.PI);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          } else if (tatsuo.expression === "tired") {
+            // Determined clenched grit + blue sweatdrop
+            ctx.fillStyle = "#ffffff";
+            ctx.beginPath();
+            ctx.roundRect(-headR * 0.22, headY + headR * 0.36, headR * 0.44, headR * 0.18, headR * 0.07);
+            ctx.fill();
+            ctx.stroke();
+          } else {
+            // Big joyful grin!
+            ctx.fillStyle = "#d93d3d";
+            ctx.beginPath();
+            ctx.arc(0, headY + headR * 0.32, headR * 0.26, 0.1, Math.PI - 0.1);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
+        }
+
+        // Cute tiny nose
+        ctx.fillStyle = "#f2a979";
+        ctx.beginPath();
+        ctx.arc(0, headY + headR * 0.19, headR * 0.065, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Sweatdrop when yaruki <= 2 or jumping hard
+        if ((yaruki <= 2 && state !== "TITLE" && state !== "ENDED") || tatsuo.expression === "shocked") {
+          ctx.fillStyle = "#5ed3ff";
+          ctx.strokeStyle = "#1c6ea4";
+          ctx.lineWidth = lw * 0.6;
+          const sx = headR * 0.85;
+          const sy = headY - headR * 0.16 + Math.sin(runTime * 10) * 3;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy - headR * 0.24);
+          ctx.quadraticCurveTo(sx + headR * 0.16, sy, sx, sy + headR * 0.08);
+          ctx.quadraticCurveTo(sx - headR * 0.16, sy, sx, sy - headR * 0.24);
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        // ---- ICONIC STRAW HAT (麦わら帽子) ----
+        // During falling, hat pops off and floats separately (drawn after unclipping below)
+        if (!isFalling) {
+          drawStrawHat(0, headY - headR * 0.56 - tatsuo.hatLift * s, s, 0, outline, lw);
+        }
+
+        ctx.restore();
+
+        // Draw floating/falling straw hat above the hole during FALLING gag!
+        if (isFalling) {
+          const hatPt = project(tatsuo.hatFallX, Math.max(0.06, 1.85 - tatsuo.hatFallY * 2.1), 0);
+          if (hatPt) {
+            ctx.save();
+            ctx.translate(hatPt.x, hatPt.y);
+            drawStrawHat(0, 0, hatPt.scale * 0.92, tatsuo.hatAngle, "#3b2212", Math.max(2, hatPt.scale * 0.048));
+            ctx.restore();
+          }
+        }
+
+        // Comic speech bubble above Tatsuo
+        if (tatsuo.speech && tatsuo.speechTimer > 0) {
+          const bubbleX = charPt.x;
+          const bubbleY = Math.max(82, charPt.y - baseScale * 2.55);
+          ctx.save();
+          ctx.font = "900 15px 'Hiragino Maru Gothic ProN', sans-serif";
+          const tw = ctx.measureText(tatsuo.speech).width;
+          const bw = tw + 26;
+          const bh = 32;
+          ctx.fillStyle = "#fffef7";
+          ctx.strokeStyle = "#4a2c16";
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.roundRect(bubbleX - bw * 0.5, bubbleY - bh * 0.5, bw, bh, 14);
+          ctx.fill();
+          ctx.stroke();
+          // Speech tail
+          ctx.beginPath();
+          ctx.moveTo(bubbleX - 6, bubbleY + bh * 0.5 - 1);
+          ctx.lineTo(bubbleX, bubbleY + bh * 0.5 + 9);
+          ctx.lineTo(bubbleX + 7, bubbleY + bh * 0.5 - 1);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          // Cover stroke seam
+          ctx.fillStyle = "#fffef7";
+          ctx.fillRect(bubbleX - 6, bubbleY + bh * 0.5 - 3, 13, 4);
+
+          ctx.fillStyle = "#4a2c16";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(tatsuo.speech, bubbleX, bubbleY + 1);
+          ctx.restore();
+        }
+      }
+
+      function drawStrawHat(x, y, s, angle, outline, lw) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angle);
+
+        // Wide brim
+        ctx.fillStyle = "#f4cf6d";
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = lw;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, s * 0.78, s * 0.21, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Crown dome
+        ctx.fillStyle = "#f8db84";
+        ctx.beginPath();
+        ctx.arc(0, -s * 0.04, s * 0.44, Math.PI, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Red ribbon band
+        ctx.fillStyle = "#e63946";
+        ctx.beginPath();
+        ctx.roundRect(-s * 0.43, -s * 0.14, s * 0.86, s * 0.13, s * 0.05);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      function drawParticlesAndTexts() {
+        // 3D particles
+        for (const p of particles) {
+          const pt = project(p.x, Math.max(0, p.y), p.z);
+          if (!pt) continue;
+          const alpha = Math.max(0, p.life / p.maxLife);
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, Math.max(1.5, (p.size * pt.scale) / 95), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // Floating comic callouts
+        for (const f of floatTexts) {
+          const alpha = Math.min(1, (f.life / f.maxLife) * 1.6);
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.font = `900 ${f.size}px 'Hiragino Maru Gothic ProN', sans-serif`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.lineWidth = 5;
+          ctx.strokeStyle = f.stroke;
+          ctx.strokeText(f.text, f.x, f.y);
+          ctx.fillStyle = f.color;
+          ctx.fillText(f.text, f.x, f.y);
+          ctx.restore();
+        }
+      }
+
+      function drawPowerLines() {
+        const poles = props.filter((p) => p.type === "pole").sort((a, b) => a.z - b.z);
+        if (poles.length < 2) return;
+        ctx.save();
+        ctx.strokeStyle = "rgba(48, 34, 24, 0.42)";
+        ctx.lineWidth = 1.25;
+        for (let i = 0; i < poles.length - 1; i++) {
+          const a = poles[i];
+          const b = poles[i + 1];
+          for (const wireOffset of [-0.52, 0.52]) {
+            const pA = project(a.x + wireOffset, 4.68, a.z);
+            const pB = project(b.x + wireOffset, 4.68, b.z);
+            const pMid = project(a.x + wireOffset, 4.18, (a.z + b.z) * 0.5);
+            if (!pA || !pB || !pMid) continue;
+            ctx.beginPath();
+            ctx.moveTo(pA.x, pA.y);
+            ctx.quadraticCurveTo(pMid.x, pMid.y, pB.x, pB.y);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
+
+      // ============================================================
+      // Main Render Pass
+      // ============================================================
+      function render() {
+        ctx.save();
+        if (shakeTimer > 0) {
+          const mag = shakeIntensity * (shakeTimer / 0.4);
+          ctx.translate((Math.random() - 0.5) * mag * 2, (Math.random() - 0.5) * mag * 2);
+        }
+
+        drawSkyAndMountains();
+        drawGroundAndFarmRoad();
+
+        // Sort props back-to-front (smaller z = farther away = draw first)
+        props.sort((a, b) => a.z - b.z);
+
+        drawPowerLines();
+
+        // Draw far props behind Tatsuo (z <= 0)
+        for (const p of props) {
+          if (p.z <= 0) drawProp(p);
+        }
+
+        // Draw holes back-to-front
+        holes.sort((a, b) => a.z - b.z);
+        for (const h of holes) {
+          drawHole(h, false);
+        }
+
+        // Draw Tatsuo in screen center
+        drawTatsuo();
+
+        // If Tatsuo is falling into a hole, draw the hole's front lip over him for true depth!
+        if (tatsuo.y < -0.02 && tatsuo.fallHole) {
+          drawHole(tatsuo.fallHole, true);
+        }
+
+        // Draw foreground props in front of Tatsuo (z > 0)
+        for (const p of props) {
+          if (p.z > 0) drawProp(p);
+        }
+
+        drawParticlesAndTexts();
+        drawForegroundWarning();
+        ctx.restore();
+      }
+
+      // ============================================================
+      // Animation Loop & Bootstrap
+      // ============================================================
+      let lastTime = performance.now();
+
+      function tick(now) {
+        const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+        lastTime = now;
+        update(dt);
+        render();
+        requestAnimationFrame(tick);
+      }
+
+      window.addEventListener("resize", resizeCanvas);
+      window.addEventListener("themechange", render);
+
+      // ============================================================
+      // PWA Install Prompt & Service Worker Registration
+      // ============================================================
+      const btnInstall = document.getElementById("btn-install");
+      const installModalEl = document.getElementById("install-modal");
+      const btnInstallClose = document.getElementById("btn-install-close");
+      let deferredInstallPrompt = null;
+
+      const isStandalone =
+        window.matchMedia("(display-mode: standalone)").matches ||
+        window.navigator.standalone === true;
+
+      if (!isStandalone && btnInstall) {
+        btnInstall.style.display = "inline-block";
+      }
+
+      window.addEventListener("beforeinstallprompt", (e) => {
+        e.preventDefault();
+        deferredInstallPrompt = e;
+        if (!isStandalone && btnInstall) {
+          btnInstall.style.display = "inline-block";
+        }
+      });
+
+      window.addEventListener("appinstalled", () => {
+        deferredInstallPrompt = null;
+        if (btnInstall) btnInstall.style.display = "none";
+        if (installModalEl) installModalEl.classList.remove("visible");
+      });
+
+      if (btnInstall) {
+        btnInstall.addEventListener("click", async () => {
+          ensureAudio();
+          SFX.click();
+          if (deferredInstallPrompt) {
+            deferredInstallPrompt.prompt();
+            try {
+              const choice = await deferredInstallPrompt.userChoice;
+              if (choice && choice.outcome === "accepted") {
+                deferredInstallPrompt = null;
+                btnInstall.style.display = "none";
+              }
+            } catch (_) {}
+          } else if (installModalEl) {
+            installModalEl.classList.add("visible");
+          }
+        });
+      }
+
+      if (btnInstallClose && installModalEl) {
+        btnInstallClose.addEventListener("click", () => {
+          SFX.click();
+          installModalEl.classList.remove("visible");
+        });
+      }
+
+      if ("serviceWorker" in navigator) {
+        window.addEventListener("load", () => {
+          navigator.serviceWorker.register("./sw.js").catch(() => {});
+        });
+      }
+
+      resizeCanvas();
+      initScenery();
+      renderYarukiHud();
+      updateScoreHud();
+      updateBestBadges();
+      tatsuo.expression = "wave";
+      setOverlayState();
+      requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>

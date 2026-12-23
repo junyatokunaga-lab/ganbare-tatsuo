@@ -1,0 +1,33 @@
+{
+  "name": "がんばれ！　たつお！",
+  "short_name": "たつお！",
+  "description": "スマホで遊べる3D視点の農道ジャンプゲーム。主人公たつおが画面手前へ走り、タップで穴をジャンプして進みます。",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#7ec8f2",
+  "theme_color": "#3a9be8",
+  "lang": "ja",
+  "categories": ["games"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
