@@ -1098,7 +1098,7 @@
       const BASE_SPEED = 4.55;
       const MAX_SPEED = 7.4;
       const HOLD_THRESHOLD = 0.165; // seconds before long-press activates stop
-      const MAX_STOP_TIME = 3.0;    // max ~3 seconds before Tatsuo runs automatically
+      const MAX_STOP_TIME = 2.0;    // max ~2 seconds before Tatsuo runs automatically
       const STOP_COOLDOWN = 0.55;   // brief cooldown after auto-resume
       const POOP_GRAVITY = 7.4;
 
@@ -1938,8 +1938,8 @@
               });
             }
           } else {
-            // Impatient foot-twitch when approaching 3-second limit
-            if (stopTimer > MAX_STOP_TIME - 0.85) {
+            // Impatient foot-twitch when approaching 2-second limit
+            if (stopTimer > MAX_STOP_TIME - 0.7) {
               tatsuo.runPhase += dt * 22;
             }
           }
@@ -2755,7 +2755,7 @@
         const isCountdown = state === "COUNTDOWN";
         const isIdleWave = state === "TITLE" || state === "ENDED";
         const isGameOver = state === "GAMEOVER";
-        const isImpatient = isStoppedPose && stopTimer > MAX_STOP_TIME - 0.85;
+        const isImpatient = isStoppedPose && stopTimer > MAX_STOP_TIME - 0.7;
 
         const phase = tatsuo.runPhase;
         const bob = isRunning
